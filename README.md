@@ -11,6 +11,12 @@ Local lyrics never depend on a connection, a subscription or a trial period.
 
 The interface is available in English and Spanish (Settings → Appearance → Language).
 
+![Now playing, with synced lyrics and a background taken from the cover](docs/screenshots/now-playing.jpg)
+
+| Albums | Album |
+|---|---|
+| ![Album grid](docs/screenshots/albums.jpg) | ![Album page with its track list](docs/screenshots/album.jpg) |
+
 ## What it is (and isn't)
 
 Sonusitory plays music files you already have: rips of your own CDs, purchases
