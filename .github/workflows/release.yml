@@ -1,4 +1,4 @@
-# Pushing a tag like v0.1.0 builds Windows binaries and publishes a GitHub release.
+# Pushing a tag like v0.1.0 builds Windows and Linux binaries and publishes a GitHub release.
 # Running it by hand (Actions → Release → Run workflow) only builds, for a dry run.
 name: Release
 
@@ -39,13 +39,59 @@ jobs:
           if ($LASTEXITCODE) { throw "ISCC failed" }
           Copy-Item target/installer/sonusitory-setup.exe "dist/$name-setup.exe"
 
-          Get-ChildItem dist | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Set-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  linux:
+    # The oldest supported runner: its glibc (2.35) sets the oldest distro the binary runs on.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libdbus-1-dev
+
+      - name: Test
+        run: cargo test --workspace --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match the Cargo version $version"; exit 1
+          fi
+          name="sonusitory-v$version-linux-x64"
+          mkdir -p dist "$name"
+          cp target/release/sonusitory installer/sonusitory.desktop LICENSE README.md "$name/"
+          cp crates/sonusitory-app/assets/brand/icon.png "$name/sonusitory.png"
+          tar -czf "dist/$name.tar.gz" "$name"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sonusitory-windows-x64
+          name: linux
+          path: dist/*
+
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sonusitory-release
           path: dist/*
 
       - name: Publish release
@@ -53,5 +99,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName `
-            --title "Sonusitory $env:GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Sonusitory $GITHUB_REF_NAME" --generate-notes

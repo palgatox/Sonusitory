@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Sonusitory
+GenericName=Music Player
+GenericName[es]=Reproductor de música
+Comment=Play your local music with synced lyrics
+Comment[es]=Reproduce tu música local con letras sincronizadas
+Exec=sonusitory %F
+Icon=sonusitory
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/flac;audio/mpeg;audio/ogg;audio/opus;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;audio/aiff;audio/x-aiff;
+Keywords=music;player;lyrics;
+StartupWMClass=sonusitory

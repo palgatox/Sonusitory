@@ -68,18 +68,37 @@ from a seed color. The bar can also be tinted with the cover colors.
 
 ## Install
 
-Download the latest version from [Releases](https://github.com/palgatox/Sonusitory/releases) (Windows 10/11, x64):
+Download the latest version from [Releases](https://github.com/palgatox/Sonusitory/releases).
+Each release lists SHA-256 checksums in `SHA256SUMS.txt`, and the files are built from this repository's
+source by [GitHub Actions](.github/workflows/release.yml).
+
+**Windows 10/11 (x64)**
 
 - **`…-setup.exe`**: installs for your user (no admin rights), with a Start menu entry and an uninstaller.
 - **`…-portable.zip`**: just the executable; unzip it anywhere and run `sonusitory.exe`.
 
-Your library, playlists and settings live in `%APPDATA%\Sonusitory`, so updating or uninstalling never deletes them.
-
 The executables aren't code-signed yet, so Windows SmartScreen may say "Windows protected your PC" the
-first time: click **More info → Run anyway**. Each release lists SHA-256 checksums in `SHA256SUMS.txt`,
-and the files are built from this repository's source by [GitHub Actions](.github/workflows/release.yml).
+first time: click **More info → Run anyway**.
+
+**Linux (x64)**
+
+**`…-linux-x64.tar.gz`** runs on distributions from Ubuntu 22.04 / Debian 12 / Fedora 36 onwards (glibc 2.35+),
+on Wayland and X11. It needs ALSA and D-Bus, which desktop installs already have (with PulseAudio or PipeWire).
+To add it to your applications menu:
+
+```sh
+tar -xzf sonusitory-v*-linux-x64.tar.gz && cd sonusitory-v*-linux-x64
+install -Dm755 sonusitory ~/.local/bin/sonusitory
+install -Dm644 sonusitory.desktop ~/.local/share/applications/sonusitory.desktop
+install -Dm644 sonusitory.png ~/.local/share/icons/hicolor/256x256/apps/sonusitory.png
+```
+
+Updating or uninstalling never deletes your library, playlists or settings (see [User data](#user-data)).
 
 ## Build and run
+
+On Linux, first install the ALSA and D-Bus headers (`sudo apt install pkg-config libasound2-dev libdbus-1-dev`
+on Debian/Ubuntu, `sudo dnf install alsa-lib-devel dbus-devel` on Fedora).
 
 ```sh
 cargo run --release -p sonusitory-app                  # run the app
@@ -88,7 +107,7 @@ cargo test -p sonusitory-infrastructure -- --ignored    # tests against the real
 cargo run -p sonusitory-infrastructure --example smoke -- "<path to a track>"   # audio + lyrics without UI
 ```
 
-The executable ends up in `target/release/sonusitory.exe`, with fonts and icons embedded.
+The executable ends up in `target/release/sonusitory.exe` (`sonusitory` on Linux), with fonts and icons embedded.
 
 In debug builds, `SONUSITORY_START` (`tracks`, `artists`, `genres`, `playlists`, `settings`, `now-playing`,
 `album:N`, `album-art:N`, `artist:N`, `queue`, `new-playlist`) sets the start screen. `SONUSITORY_DATA_DIR` (isolated data),
@@ -113,8 +132,10 @@ sonusitory-app ──► sonusitory-application ──► sonusitory-domain
 
 ## User data
 
-- Settings, playlists and downloaded covers: `%APPDATA%\Sonusitory\config\` (`settings.json`, `playlists.json`, `album-art\`).
-- Library and downloaded lyrics: `%LOCALAPPDATA%\Sonusitory\cache\` (`library.json`, `lyrics\*.lrc`).
+| | Windows | Linux |
+|---|---|---|
+| Settings, playlists and downloaded covers (`settings.json`, `playlists.json`, `album-art/`) | `%APPDATA%\Sonusitory\config\` | `~/.config/sonusitory/` |
+| Library and downloaded lyrics (`library.json`, `lyrics/*.lrc`) | `%LOCALAPPDATA%\Sonusitory\cache\` | `~/.cache/sonusitory/` |
 
 ## Credits
 
