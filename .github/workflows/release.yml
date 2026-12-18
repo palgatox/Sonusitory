@@ -1,0 +1,57 @@
+# Pushing a tag like v0.1.0 builds Windows binaries and publishes a GitHub release.
+# Running it by hand (Actions → Release → Run workflow) only builds, for a dry run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Test
+        run: cargo test --workspace --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME doesn't match the Cargo version $version"
+          }
+          $name = "sonusitory-v$version-windows-x64"
+          New-Item -ItemType Directory dist, $name | Out-Null
+          Copy-Item target/release/sonusitory.exe, LICENSE, README.md $name
+          Compress-Archive $name "dist/$name-portable.zip"
+
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer/sonusitory.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+          Copy-Item target/installer/sonusitory-setup.exe "dist/$name-setup.exe"
+
+          Get-ChildItem dist | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sonusitory-windows-x64
+          path: dist/*
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName `
+            --title "Sonusitory $env:GITHUB_REF_NAME" --generate-notes

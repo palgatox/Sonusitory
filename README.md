@@ -60,6 +60,19 @@ from a seed color. The bar can also be tinted with the cover colors.
 `Space` play/pause · `Ctrl+→/←` next/previous · `Shift+→/←` ±5 s · `Ctrl+↑/↓` volume · `Ctrl+F` search · `Ctrl+wheel` / `Ctrl+−/+` / `Ctrl+0` playlist thumbnail size ·
 `Ctrl+L` now playing · `F11` full screen · `Esc` back.
 
+## Install
+
+Download the latest version from [Releases](https://github.com/palgatox/Sonusitory/releases) (Windows 10/11, x64):
+
+- **`…-setup.exe`**: installs for your user (no admin rights), with a Start menu entry and an uninstaller.
+- **`…-portable.zip`**: just the executable; unzip it anywhere and run `sonusitory.exe`.
+
+Your library, playlists and settings live in `%APPDATA%\Sonusitory`, so updating or uninstalling never deletes them.
+
+The executables aren't code-signed yet, so Windows SmartScreen may say "Windows protected your PC" the
+first time: click **More info → Run anyway**. Each release lists SHA-256 checksums in `SHA256SUMS.txt`,
+and the files are built from this repository's source by [GitHub Actions](.github/workflows/release.yml).
+
 ## Build and run
 
 ```sh
