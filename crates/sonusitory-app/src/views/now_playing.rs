@@ -464,10 +464,17 @@ fn synced(
     for (i, line) in lines.iter().enumerate() {
         let focus = ctx.animate_value_with_time(Id::unique(("lyric", i)), if Some(i) == active { 1.0 } else { 0.0 }, motion::MEDIUM);
         let focus = motion::ease_in_out(focus);
-        let size = unfocused + (focused - unfocused) * focus;
         let text = if line.text.is_empty() { "♪" } else { line.text.as_str() };
+        // A long line grows only as far as it fits on one line (down to 60% of the focused size).
+        let one_line = ui.fonts_mut(|f| {
+            f.layout_no_wrap(text.to_owned(), theme::font(Weight::Display, focused), WHITE).size().x
+        });
+        // 0.98: margin so rounding at the smaller size doesn't push the last word down.
+        let peak = (focused * wrap * 0.98 / one_line).clamp((focused * 0.6).max(unfocused).min(focused), focused);
+        let size = unfocused + (peak - unfocused) * focus;
         let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(theme::font(Weight::Display, size), WHITE));
-        job.wrap.max_width = wrap;
+        // Lines too long even then break where they break when focused, so they keep their shape as they grow.
+        job.wrap.max_width = wrap * size / peak.max(size);
         job.halign = if align == LyricsAlign::Center { egui::Align::Center } else { egui::Align::LEFT };
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         let h = galley.size().y;
