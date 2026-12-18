@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="crates/sonusitory-app/assets/brand/logo-dark.svg">
-    <img src="crates/sonusitory-app/assets/brand/logo-light.svg" alt="Sonusitory" width="400">
+    <source media="(prefers-color-scheme: dark)" srcset="crates/sonusitory-app/assets/brand/logo-dark.png">
+    <img src="crates/sonusitory-app/assets/brand/logo-light.png" alt="Sonusitory" width="400">
   </picture>
 </h1>
 
