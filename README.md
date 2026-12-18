@@ -1,0 +1,110 @@
+# Sonusitory
+
+A local desktop music player written in Rust, with a Material Design 3 interface and **free synced lyrics**:
+your own first (`.lrc` files, tags), then [LRCLIB](https://lrclib.net), an open API that needs no account or key.
+Local lyrics never depend on a connection, a subscription or a trial period.
+
+The interface is available in English and Spanish (Settings → Appearance → Language).
+
+## What it is (and isn't)
+
+Sonusitory plays music files you already have: rips of your own CDs, purchases
+from DRM-free stores, your own recordings and projects, or freely licensed music.
+It doesn't stream, sell or download music. Lyrics (LRCLIB) and covers (Deezer)
+are the only things it fetches online, and both can be turned off in Settings.
+
+## Features
+
+**Library**
+- Parallel scanning (MP3, FLAC, OGG/Opus, M4A/AAC, WAV, AIFF…) with a cache for fast startup. On launch the library is rescanned in the background with a progress indicator.
+- ALBUMS · SONGS · ARTISTS · GENRES · PLAYLISTS tabs. Grids are virtualized and cards zoom on hover.
+- Sort by title, artist, year, date added or duration, ascending or descending. The song table sorts by clicking a column header.
+- Instant search (Ctrl+F) grouped into albums, artists and songs.
+- Album, artist, genre and playlist pages with a "hero" header and a gradient taken from the cover.
+- Playlists: create, rename, delete, add from any menu and remove songs. Automatic collage of up to 4 different albums (1 full, 2 halves, 3 half + quarters, 4 in a grid) or a custom image with manual framing (drag, zoom and snapping crosshair guides). If a playlist is playing and you add songs or reorder them by dragging, playback follows the new order.
+- Context menus: play, shuffle, play next, add to queue or to a playlist, go to album or artist, show in folder.
+
+**Playback**
+- Remembers the last queue: on launch the song is back in the bar, paused at the start. The bar hides itself when there is nothing left to play.
+- Queue with shuffle, repeat all or one, "play next" and a side panel to jump to a song or remove it.
+- Bottom bar with a shape-morphing play button, seek bar with time preview, mouse-wheel volume and speed (0.5×–2×).
+- Audio format shown, e.g. `FLAC • 44.1 kHz • 16 bit`.
+- Stutter-free audio engine: bounded read-ahead (32 MB) and decoding on its own thread with ~2 s of buffer; the real-time audio thread only copies memory.
+- System media controls: SMTC on Windows, MPRIS on Linux and macOS. Media keys and the system overlay work, with cover art.
+- "Open with…" and loose files: `sonusitory.exe song.flac`, or the open-file button.
+
+**Now playing**
+- Animated gradient background from the cover colors (or a solid color) that cross-fades on song change.
+- Synced lyrics: the active line grows with an animation, scrolling uses a damped spring and lines fade with distance. Click a line to seek there; scroll the wheel to browse the rest.
+- Per-song sync adjustment (±0.5 s) and lyrics re-search.
+- Animated wavy progress bar (Material 3) and full screen (F11).
+
+**Lyrics**, in this order: `.lrc` next to the song → lyrics in the tags → cache → LRCLIB. Synced lyrics are always
+preferred. Downloaded lyrics are stored as readable `.lrc` files.
+
+**Covers**, in this order: downloaded → embedded in the tags → folder image (`cover`, `folder`, `front`, `AlbumArt` or `album`, in any case, as JPG, JPEG, PNG, WebP, BMP or GIF).
+Albums without a cover look one up on [Deezer](https://developers.deezer.com/api) (can be turned off in Settings), and it
+is only accepted if album and artist match. On the album page, "Find cover online" shows the results to pick from.
+Downloads are kept for good in the app's data folder; music files are never modified.
+
+**Appearance**: dark, black (OLED), light or system theme. Nine accent colors: the whole Material 3 palette is generated
+from a seed color. The bar can also be tinted with the cover colors.
+
+## Shortcuts
+
+`Space` play/pause · `Ctrl+→/←` next/previous · `Shift+→/←` ±5 s · `Ctrl+↑/↓` volume · `Ctrl+F` search · `Ctrl+wheel` / `Ctrl+−/+` / `Ctrl+0` playlist thumbnail size ·
+`Ctrl+L` now playing · `F11` full screen · `Esc` back.
+
+## Build and run
+
+```sh
+cargo run --release -p sonusitory-app                  # run the app
+cargo test --workspace                                  # tests
+cargo test -p sonusitory-infrastructure -- --ignored    # tests against the real APIs (LRCLIB, Deezer)
+cargo run -p sonusitory-infrastructure --example smoke -- "<path to a track>"   # audio + lyrics without UI
+```
+
+The executable ends up in `target/release/sonusitory.exe`, with fonts and icons embedded.
+
+In debug builds, `SONUSITORY_START` (`tracks`, `artists`, `genres`, `playlists`, `settings`, `now-playing`,
+`album:N`, `album-art:N`, `artist:N`, `queue`, `new-playlist`) sets the start screen. `SONUSITORY_DATA_DIR` (isolated data),
+`SONUSITORY_MUTE` and `SONUSITORY_THEME=light|black` help take screenshots without touching saved settings.
+
+## Architecture
+
+Clean Architecture in a four-crate workspace; dependencies point towards the domain.
+
+```
+sonusitory-app ──► sonusitory-application ──► sonusitory-domain
+      │                                            ▲
+      └──────────► sonusitory-infrastructure ──────┘
+```
+
+| Crate | Responsibility |
+|---|---|
+| `sonusitory-domain` | Models (`Track`, `Lyrics`, `PlayQueue`, `Playlist`), LRC parser and **ports**: `AudioOutput`, `LibraryScanner`, `LibraryStore`, `PlaylistStore`, `LyricsProvider`, `LyricsCache`, `ArtworkProvider`, `ArtworkSearch`, `AlbumArtStore`, `MediaSession`. No I/O. |
+| `sonusitory-application` | Use cases: `LibraryService` (album, artist and genre index, sorting and search), `LyricsService` (provider chain), `PlayerService` (queue + audio), `PlaylistService`, `ArtworkService`. |
+| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache. |
+| `sonusitory-app` | egui/eframe UI: `theme` (M3 palette generated from a seed, typography and icons), `components` (buttons, sliders, cards, table, menus), `views` (screens), `i18n` (English/Spanish). Views only **emit `Action`s** (Command pattern); `SonusitoryApp` is the composition root and the only place that mutates state. |
+
+## User data
+
+- Settings, playlists and downloaded covers: `%APPDATA%\Sonusitory\config\` (`settings.json`, `playlists.json`, `album-art\`).
+- Library and downloaded lyrics: `%LOCALAPPDATA%\Sonusitory\cache\` (`library.json`, `lyrics\*.lrc`).
+
+## Credits
+
+- Lyrics: [LRCLIB](https://lrclib.net).
+- Online covers: [Deezer API](https://developers.deezer.com/api).
+- Typeface: [Inter](https://rsms.me/inter), SIL Open Font License 1.1 (`crates/sonusitory-app/assets/fonts/OFL.txt`).
+- Icons: [Material Icons](https://fonts.google.com/icons), Apache 2.0 (`crates/sonusitory-app/assets/icons/LICENSE`).
+
+## License
+
+[GNU GPL v3.0 or later](LICENSE). You can use, study, share and modify Sonusitory freely; modified versions you
+distribute must stay under the same license, with their source code.
+
+## Ideas
+
+Tag editor, equalizer, crossfade, incremental scanning, drag to reorder the queue, floating lyrics window,
+Discord Rich Presence, artist images.

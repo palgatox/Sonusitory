@@ -1,0 +1,9 @@
+[package]
+name = "sonusitory-application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonusitory-domain.workspace = true
+serde.workspace = true
