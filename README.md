@@ -1,4 +1,9 @@
-# Sonusitory
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="crates/sonusitory-app/assets/brand/logo-dark.svg">
+    <img src="crates/sonusitory-app/assets/brand/logo-light.svg" alt="Sonusitory" width="400">
+  </picture>
+</h1>
 
 A local desktop music player written in Rust, with a Material Design 3 interface and **free synced lyrics**:
 your own first (`.lrc` files, tags), then [LRCLIB](https://lrclib.net), an open API that needs no account or key.

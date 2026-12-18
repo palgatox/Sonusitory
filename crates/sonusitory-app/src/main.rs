@@ -19,7 +19,8 @@ fn main() -> eframe::Result {
             .with_title("Sonusitory")
             .with_app_id("sonusitory")
             .with_inner_size([1320.0, 860.0])
-            .with_min_inner_size([960.0, 620.0]),
+            .with_min_inner_size([960.0, 620.0])
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/brand/icon.png")).expect("valid icon")),
         wgpu_options: wgpu_options(),
         ..Default::default()
     };
