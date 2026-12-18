@@ -466,9 +466,7 @@ fn synced(
         let focus = motion::ease_in_out(focus);
         let text = if line.text.is_empty() { "♪" } else { line.text.as_str() };
         // A long line grows only as far as it fits on one line (down to 60% of the focused size).
-        let one_line = ui.fonts_mut(|f| {
-            f.layout_no_wrap(text.to_owned(), theme::font(Weight::Display, focused), WHITE).size().x
-        });
+        let one_line = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), theme::font(Weight::Display, focused), WHITE).size().x);
         // 0.98: margin so rounding at the smaller size doesn't push the last word down.
         let peak = (focused * wrap * 0.98 / one_line).clamp((focused * 0.6).max(unfocused).min(focused), focused);
         let size = unfocused + (peak - unfocused) * focus;

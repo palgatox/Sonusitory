@@ -121,6 +121,8 @@ pub enum Action {
     GoToArtist(String),
     ShowInFolder(PathBuf),
     OpenFile,
+    /// Files chosen in the Open dialog.
+    PlayFiles(Vec<PathBuf>),
     ToggleQueue,
     ToggleFullscreen,
     // Playlists
@@ -153,6 +155,11 @@ pub enum Action {
     EditPlaylistCover(u64),
     /// Inside the editor: pick another image.
     PickCoverImage,
+    /// Image chosen for the cover editor of playlist `id` (opens it if it isn't open).
+    CoverImageChosen {
+        id: u64,
+        image: PathBuf,
+    },
     SetPlaylistCover {
         id: u64,
         cover: Option<PlaylistCover>,
@@ -170,6 +177,8 @@ pub enum Action {
     ResetAlbumArt(usize),
     // Library and settings
     AddFolder,
+    /// Folder chosen in the Add folder dialog.
+    FolderChosen(PathBuf),
     RemoveFolder(usize),
     Rescan,
     UpdateSettings(Box<Settings>),

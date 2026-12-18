@@ -81,6 +81,8 @@ pub struct SonusitoryApp {
     media: Option<Box<dyn MediaSession>>,
     artwork: Arc<ArtworkService>,
     art_job: Option<Task<ArtJob>>,
+    /// The open file dialog; it answers with the action to dispatch (`None` if cancelled).
+    picker: Option<Task<Option<Action>>>,
     /// Automatic search for missing covers (one thread, one album at a time).
     art_requests: Sender<Track>,
     art_results: Receiver<(Track, bool)>,
@@ -153,6 +155,7 @@ impl SonusitoryApp {
             media: None,
             artwork,
             art_job: None,
+            picker: None,
             art_requests,
             art_results,
             art_pending: HashSet::new(),
@@ -347,6 +350,14 @@ impl SonusitoryApp {
             None => vec![path.to_path_buf()],
         };
         self.covers.forget(&paths);
+    }
+
+    /// Opens a native file dialog on its own thread, one at a time. Blocking the UI thread
+    /// instead makes Linux desktops report the app as not responding while it's open.
+    fn pick(&mut self, ctx: &egui::Context, dialog: impl FnOnce() -> Option<Action> + Send + 'static) {
+        if self.picker.is_none() {
+            self.picker = Some(Task::spawn(ctx, dialog));
+        }
     }
 
     fn poll_art_job(&mut self, ctx: &egui::Context) {
@@ -551,11 +562,16 @@ impl SonusitoryApp {
                 Ok(())
             }
             Action::OpenFile => {
-                let files = rfd::FileDialog::new()
-                    .set_title(tr("Open audio files", "Abrir archivos de audio"))
-                    .add_filter("Audio", AUDIO_EXTENSIONS)
-                    .pick_files()
-                    .unwrap_or_default();
+                self.pick(ctx, || {
+                    rfd::FileDialog::new()
+                        .set_title(tr("Open audio files", "Abrir archivos de audio"))
+                        .add_filter("Audio", AUDIO_EXTENSIONS)
+                        .pick_files()
+                        .map(Action::PlayFiles)
+                });
+                Ok(())
+            }
+            Action::PlayFiles(files) => {
                 let tracks: Vec<Track> = files.iter().filter_map(|f| self.library_service.read_file(f)).collect();
                 self.playing_playlist = None;
                 if tracks.is_empty() { Ok(()) } else { self.player.play_tracks(tracks, 0) }
@@ -604,18 +620,22 @@ impl SonusitoryApp {
                 })
             }
             Action::EditPlaylistCover(id) => {
-                let saved = self.playlists.get(id).and_then(|p| p.cover.clone());
-                let has_saved_cover = saved.is_some();
-                if let Some(cover) = saved.or_else(|| pick_image().map(PlaylistCover::new)) {
-                    self.dialog = Some(Dialog::PlaylistCover { id, cover, has_saved_cover });
+                match self.playlists.get(id).and_then(|p| p.cover.clone()) {
+                    Some(cover) => self.dialog = Some(Dialog::PlaylistCover { id, cover, has_saved_cover: true }),
+                    None => self.pick(ctx, move || pick_image().map(|image| Action::CoverImageChosen { id, image })),
                 }
                 Ok(())
             }
             Action::PickCoverImage => {
-                if let Some(Dialog::PlaylistCover { cover, .. }) = &mut self.dialog
-                    && let Some(image) = pick_image()
-                {
-                    *cover = PlaylistCover::new(image);
+                if let Some(Dialog::PlaylistCover { id, .. }) = self.dialog {
+                    self.pick(ctx, move || pick_image().map(|image| Action::CoverImageChosen { id, image }));
+                }
+                Ok(())
+            }
+            Action::CoverImageChosen { id, image } => {
+                match &mut self.dialog {
+                    Some(Dialog::PlaylistCover { id: open, cover, .. }) if *open == id => *cover = PlaylistCover::new(image),
+                    _ => self.dialog = Some(Dialog::PlaylistCover { id, cover: PlaylistCover::new(image), has_saved_cover: false }),
                 }
                 Ok(())
             }
@@ -706,10 +726,16 @@ impl SonusitoryApp {
                 self.playlists.delete(id).map(|_| self.toast(ctx, tr("Playlist deleted", "Playlist eliminada")))
             }
             Action::AddFolder => {
-                if let Some(folder) =
-                    rfd::FileDialog::new().set_title(tr("Choose a music folder", "Elige una carpeta de música")).pick_folder()
-                    && !self.settings.folders.contains(&folder)
-                {
+                self.pick(ctx, || {
+                    rfd::FileDialog::new()
+                        .set_title(tr("Choose a music folder", "Elige una carpeta de música"))
+                        .pick_folder()
+                        .map(Action::FolderChosen)
+                });
+                Ok(())
+            }
+            Action::FolderChosen(folder) => {
+                if !self.settings.folders.contains(&folder) {
                     self.settings.folders.push(folder);
                     self.save_settings();
                     self.start_scan(ctx);
@@ -964,6 +990,12 @@ impl eframe::App for SonusitoryApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_background();
         self.poll_art_job(ctx);
+        if let Some(chosen) = self.picker.as_ref().and_then(Task::poll) {
+            self.picker = None;
+            if let Some(action) = chosen {
+                self.dispatch(ctx, action);
+            }
+        }
         self.sync_album_art();
         if let Err(e) = self.player.tick() {
             self.toast(ctx, tr(format!("Couldn't play: {e}"), format!("No se pudo reproducir: {e}")));
