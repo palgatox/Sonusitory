@@ -78,14 +78,9 @@ type SortedTracks = ((TrackSort, bool), Arc<[Track]>);
 
 impl Library {
     pub fn from_tracks(mut tracks: Vec<Track>) -> Self {
+        crate::discs::infer(&mut tracks);
         tracks.sort_by_cached_key(|t| {
-            (
-                t.album_owner().to_lowercase(),
-                t.album.to_lowercase(),
-                t.disc_number.unwrap_or(1),
-                t.track_number.unwrap_or(u32::MAX),
-                t.title.to_lowercase(),
-            )
+            (t.album_owner().to_lowercase(), t.album.to_lowercase(), t.disc(), t.track_number.unwrap_or(u32::MAX), t.title.to_lowercase())
         });
 
         let mut album_map: BTreeMap<(String, String), Album> = BTreeMap::new();
@@ -222,7 +217,7 @@ impl Library {
             let primary = match sort {
                 TrackSort::Title => cmp_text(&x.title, &y.title),
                 TrackSort::Artist => cmp_text(&x.artist, &y.artist),
-                TrackSort::Album => cmp_text(&x.album, &y.album).then(x.track_number.cmp(&y.track_number)),
+                TrackSort::Album => cmp_text(&x.album, &y.album).then(x.disc().cmp(&y.disc())).then(x.track_number.cmp(&y.track_number)),
                 TrackSort::Year => x.year.cmp(&y.year),
                 TrackSort::Added => x.modified.cmp(&y.modified),
                 TrackSort::Duration => x.duration.cmp(&y.duration),

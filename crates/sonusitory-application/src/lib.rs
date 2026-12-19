@@ -2,6 +2,7 @@
 //! without knowing concrete implementations (Dependency Inversion).
 
 pub mod artwork;
+mod discs;
 pub mod library;
 pub mod lyrics;
 pub mod player;

@@ -43,6 +43,11 @@ impl Track {
         if self.album_artist.is_empty() { &self.artist } else { &self.album_artist }
     }
 
+    /// Disc the track belongs to; albums without disc numbers have a single one.
+    pub fn disc(&self) -> u32 {
+        self.disc_number.unwrap_or(1)
+    }
+
     /// Album identity (same grouping as the library): key for downloaded covers.
     pub fn album_key(&self) -> String {
         format!("{}|{}", self.album_owner().to_lowercase(), self.album.to_lowercase())

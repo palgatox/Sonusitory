@@ -99,10 +99,14 @@ pub fn show(
     }
     ui.painter().hline(header.x_range(), header.bottom(), Stroke::new(1.0, p.outline_variant));
 
+    // Each disc title takes the height of a row.
+    let discs = if opts.numbering == Numbering::TrackNumber { disc_starts(tracks) } else { Vec::new() };
+    let titles_before = |i: usize| discs.iter().filter(|&&(start, _)| start <= i).count();
+
     // Rows: the full height is reserved and only the visible ones are painted.
-    let (body, _) = ui.allocate_exact_size(Vec2::new(width, tracks.len() as f32 * ROW_HEIGHT), Sense::hover());
+    let (body, _) = ui.allocate_exact_size(Vec2::new(width, (tracks.len() + discs.len()) as f32 * ROW_HEIGHT), Sense::hover());
     let clip = ui.clip_rect();
-    let first = (((clip.top() - body.top()) / ROW_HEIGHT).floor().max(0.0)) as usize;
+    let first = ((((clip.top() - body.top()) / ROW_HEIGHT).floor().max(0.0)) as usize).saturating_sub(discs.len());
     let last = (((clip.bottom() - body.top()) / ROW_HEIGHT).ceil().max(0.0) as usize).min(tracks.len());
     let time = ui.input(|i| i.time) as f32;
     // Drag to reorder: only in playlists (the user defines the order).
@@ -111,7 +115,23 @@ pub fn show(
     let dragging: Option<usize> = ui.data(|d| d.get_temp(drag_id)).filter(|&from| from < tracks.len());
     for i in first..last {
         let track = &tracks[i];
-        let row = Rect::from_min_size(egui::pos2(body.left(), body.top() + i as f32 * ROW_HEIGHT), Vec2::new(width, ROW_HEIGHT));
+        let top = body.top() + (i + titles_before(i)) as f32 * ROW_HEIGHT;
+        let row = Rect::from_min_size(egui::pos2(body.left(), top), Vec2::new(width, ROW_HEIGHT));
+        if let Some((_, disc)) = discs.iter().find(|&&(start, _)| start == i) {
+            let left = row.left_center() + Vec2::new(16.0, -ROW_HEIGHT);
+            let label = format!("{} {disc}", tr("Disc", "CD"));
+            paint_icon(ui, left + Vec2::new(8.0, 0.0), icons::ALBUM, 20.0, p.on_surface_variant);
+            text::paint(
+                ui.painter(),
+                ui,
+                left + Vec2::new(56.0, 0.0),
+                Align2::LEFT_CENTER,
+                &label,
+                type_scale::label_large(),
+                p.on_surface_variant,
+                width - 88.0,
+            );
+        }
         let sense = if reorderable { Sense::click_and_drag() } else { Sense::click() };
         let response = ui.interact(row, id.with(i), sense);
         if reorderable && response.drag_started() {
@@ -276,6 +296,17 @@ fn row_menu(ui: &mut Ui, track: &Track, position: usize, opts: TableOptions, env
     menu::tracks(ui, std::slice::from_ref(track), env.playlists, context, actions);
 }
 
+/// First row and number of each disc; empty if there is only one.
+fn disc_starts(tracks: &[Track]) -> Vec<(usize, u32)> {
+    let mut starts: Vec<(usize, u32)> = Vec::new();
+    for (i, track) in tracks.iter().enumerate() {
+        if starts.last().is_none_or(|&(_, disc)| disc != track.disc()) {
+            starts.push((i, track.disc()));
+        }
+    }
+    if starts.len() > 1 { starts } else { Vec::new() }
+}
+
 /// Clickable text underlined on hover (artist, album).
 fn link(ui: &mut Ui, id: Id, left: egui::Pos2, label: &str, color: Color32, max: f32) -> bool {
     let galley = text::single_line(ui, label, type_scale::body_medium(), color, max);
@@ -343,7 +374,16 @@ fn layout(width: f32, opts: TableOptions) -> Vec<(Col, f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::drop_index;
+    use super::{disc_starts, drop_index};
+    use sonusitory_domain::Track;
+
+    #[test]
+    fn disc_titles_only_with_several_discs() {
+        let tracks =
+            |discs: &[Option<u32>]| discs.iter().map(|&disc_number| Track { disc_number, ..Default::default() }).collect::<Vec<_>>();
+        assert!(disc_starts(&tracks(&[None, Some(1)])).is_empty());
+        assert_eq!(disc_starts(&tracks(&[None, Some(1), Some(2), Some(2)])), [(0, 1), (2, 2)]);
+    }
 
     #[test]
     fn drop_slot_to_final_index() {

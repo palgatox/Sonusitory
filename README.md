@@ -37,6 +37,7 @@ It only tells Discord what you're playing if you turn that on.
 - Sort by title, artist, year, date added or duration, ascending or descending. The song table sorts by clicking a column header.
 - Instant search (Ctrl+F) grouped into albums, artists and songs.
 - Album, artist, genre and playlist pages with a "hero" header and a gradient taken from the cover.
+- Multi-disc albums are split into discs, even without disc numbers in the tags: they come from the folder name (`CD1`, `Disc 2`) or from where the track numbers start again. Your files aren't modified.
 - Playlists: create, rename, delete, add from any menu and remove songs. Automatic collage of up to 4 different albums (1 full, 2 halves, 3 half + quarters, 4 in a grid) or a custom image with manual framing (drag, zoom and snapping crosshair guides). If a playlist is playing and you add songs or reorder them by dragging, playback follows the new order.
 - Context menus: play, shuffle, play next, add to queue or to a playlist, go to album or artist, show in folder.
 
