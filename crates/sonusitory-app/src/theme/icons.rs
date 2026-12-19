@@ -49,6 +49,10 @@ pub const ZOOM_OUT: &str = "\u{e900}";
 pub const GRAPHIC_EQ: &str = "\u{e1b8}";
 pub const TEXT_FIELDS: &str = "\u{e262}";
 pub const HEADSET: &str = "\u{e310}";
+pub const CAST: &str = "\u{e307}";
+pub const CODE: &str = "\u{e86f}";
+pub const WIDGETS: &str = "\u{e1bd}";
+pub const COPY: &str = "\u{e14d}";
 pub const LANGUAGE: &str = "\u{e894}";
 
 pub fn font(size: f32) -> eframe::egui::FontId {

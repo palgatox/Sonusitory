@@ -18,7 +18,7 @@ use sonusitory_domain::ports::{ArtworkCandidate, MediaCommand, MediaSession};
 use sonusitory_domain::{Lyrics, PlayQueue, PlaylistCover, Result as DomainResult, Track};
 use sonusitory_infrastructure::{
     AUDIO_EXTENSIONS, AppPaths, DeezerArtwork, DiscordPresence, EmbeddedLyricsProvider, FileAlbumArtStore, FileLyricsCache,
-    IMAGE_EXTENSIONS, ImportedFiles, JsonLibraryStore, JsonPlaylistStore, LrclibProvider, RodioOutput, SidecarLrcProvider,
+    IMAGE_EXTENSIONS, ImportedFiles, JsonLibraryStore, JsonPlaylistStore, LocalApi, LrclibProvider, RodioOutput, SidecarLrcProvider,
     SystemMediaSession, TagArtworkProvider, TagScanner,
 };
 use std::collections::HashSet;
@@ -85,6 +85,8 @@ pub struct SonusitoryApp {
     media: Option<Box<dyn MediaSession>>,
     /// Only while it's turned on in Settings.
     discord: Option<DiscordPresence>,
+    /// Only while it's turned on in Settings; the error if it couldn't start.
+    local_api: Option<Result<LocalApi, String>>,
     artwork: Arc<ArtworkService>,
     art_job: Option<Task<ArtJob>>,
     /// The open file dialog; it answers with the action to dispatch (`None` if cancelled).
@@ -163,6 +165,7 @@ impl SonusitoryApp {
             session_track: None,
             media: None,
             discord: None,
+            local_api: None,
             artwork,
             art_job: None,
             picker: None,
@@ -329,6 +332,21 @@ impl SonusitoryApp {
         });
         let track = self.player.current().filter(|_| self.player.is_playing());
         discord.update(track, self.player.position(), self.player.speed(), self.settings.online_covers);
+    }
+
+    fn sync_local_api(&mut self) {
+        if !self.settings.local_api {
+            self.local_api = None;
+            return;
+        }
+        let paths = &self.paths;
+        let api = self.local_api.get_or_insert_with(|| {
+            let artwork = Arc::new(TagArtworkProvider::new(FileAlbumArtStore::new(paths.album_art_dir())));
+            LocalApi::start(LocalApi::PORT, artwork, paths.widget_dir()).map_err(|e| e.to_string())
+        });
+        if let Ok(api) = api {
+            api.update(self.player.current(), self.player.is_playing(), self.player.position(), self.player.speed());
+        }
     }
 
     fn scan_progress(&self) -> Option<(usize, usize)> {
@@ -613,6 +631,12 @@ impl SonusitoryApp {
                 show_in_folder(&path);
                 Ok(())
             }
+            Action::CopyToClipboard(text) => {
+                ctx.copy_text(text);
+                self.toast(ctx, tr("Address copied", "Dirección copiada"));
+                Ok(())
+            }
+            Action::CustomizeWidget => LocalApi::export_widget(&self.paths.widget_dir()).map(|file| show_in_folder(&file)),
             Action::OpenFile => {
                 self.pick(ctx, || {
                     rfd::FileDialog::new()
@@ -1121,6 +1145,7 @@ impl eframe::App for SonusitoryApp {
             self.dispatch(ctx, action);
         }
         self.sync_discord();
+        self.sync_local_api();
         if self.player.is_playing() || self.scan.is_some() {
             ctx.request_repaint_after(Duration::from_millis(66));
         }
@@ -1207,6 +1232,7 @@ impl eframe::App for SonusitoryApp {
                             track_count: self.library.tracks.len(),
                             album_count: self.library.albums.len(),
                             importing_background: self.background_import.is_some(),
+                            api_error: self.local_api.as_ref().and_then(|api| api.as_ref().err()).map(String::as_str),
                         };
                         settings_view::show(ui, &props, &mut self.covers, &mut actions)
                     }

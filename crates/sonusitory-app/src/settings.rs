@@ -52,6 +52,8 @@ pub struct Settings {
     pub online_covers: bool,
     /// Show the current song on the user's Discord profile.
     pub discord_presence: bool,
+    /// Serve the current song to widgets and other programs on this computer.
+    pub local_api: bool,
     pub show_lyrics: bool,
     pub lyrics_focused_size: f32,
     pub lyrics_unfocused_size: f32,
@@ -88,6 +90,7 @@ impl Default for Settings {
             online_lyrics: true,
             online_covers: true,
             discord_presence: false,
+            local_api: false,
             show_lyrics: true,
             lyrics_focused_size: 56.0,
             lyrics_unfocused_size: 28.0,

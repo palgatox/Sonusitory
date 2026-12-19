@@ -56,6 +56,11 @@ impl AppPaths {
         self.config.join("backgrounds")
     }
 
+    /// The user's own version of the stream widget.
+    pub fn widget_dir(&self) -> PathBuf {
+        self.config.join("widget")
+    }
+
     pub fn library_file(&self) -> PathBuf {
         self.cache.join("library.json")
     }

@@ -186,6 +186,9 @@ pub enum Action {
     /// Images and videos chosen in the Add background dialog.
     BackgroundsChosen(Vec<PathBuf>),
     RemoveBackground(PathBuf),
+    CopyToClipboard(String),
+    /// Copies the stream widget to the user's folder (if it isn't there) and shows it.
+    CustomizeWidget,
     RefreshLyrics,
     ShiftLyrics(i64),
 }

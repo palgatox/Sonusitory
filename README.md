@@ -56,6 +56,8 @@ It only tells Discord what you're playing if you turn that on.
 is playing. Turn it on in Settings → Now playing; the Discord desktop app has to be open. Covers are looked up on Deezer by
 artist and album, unless online covers are off; without one, the Sonusitory logo is shown.
 
+**Widget for OBS and local API** (off by default): see [below](#widget-and-local-api).
+
 **Lyrics**, in this order: `.lrc` next to the song → lyrics in the tags → cache → LRCLIB. Synced lyrics are always
 preferred. Downloaded lyrics are stored as readable `.lrc` files.
 
@@ -66,6 +68,23 @@ Downloads are kept for good in the app's data folder; music files are never modi
 
 **Appearance**: dark, black (OLED), light or system theme. Nine accent colors: the whole Material 3 palette is generated
 from a seed color. The bar can also be tinted with the cover colors.
+
+## Widget and local API
+
+Turn it on in Settings → Now playing → Widget and local API. In OBS, add a **Browser** source with
+`http://127.0.0.1:47821/widget`: cover, title, artist and progress over a transparent background, hidden when nothing is loaded.
+
+| Address | Returns |
+|---|---|
+| `/now-playing` | JSON: `state` (`playing`, `paused` or `stopped`), `title`, `artist`, `album`, `album_artist`, `genre`, `year`, `track_number`, `format`, `duration_ms`, `position_ms`, `speed`, `cover`. Unknown values are `null`; when stopped there is only `state`. |
+| `/cover` | The album cover (404 if there is none). |
+| `/widget` | The widget. |
+
+To make your own, press the pencil next to the address: it copies the widget's HTML to the `widget` folder (see
+[User data](#user-data)) and opens it. Files you put there are served under `/widget/`. Delete `index.html` to go back to the original.
+
+It is read-only and only reachable from this computer. Web pages from other sites can't read it, so a widget has to be
+served from that folder instead of being opened as a loose file.
 
 ## Shortcuts
 
@@ -133,14 +152,14 @@ sonusitory-app ──► sonusitory-application ──► sonusitory-domain
 |---|---|
 | `sonusitory-domain` | Models (`Track`, `Lyrics`, `PlayQueue`, `Playlist`), LRC parser and **ports**: `AudioOutput`, `LibraryScanner`, `LibraryStore`, `PlaylistStore`, `LyricsProvider`, `LyricsCache`, `ArtworkProvider`, `ArtworkSearch`, `AlbumArtStore`, `MediaSession`. No I/O. |
 | `sonusitory-application` | Use cases: `LibraryService` (album, artist and genre index, sorting and search), `LyricsService` (provider chain), `PlayerService` (queue + audio), `PlaylistService`, `ArtworkService`. |
-| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache, OpenH264 (video backgrounds), Discord Rich Presence. |
+| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache, OpenH264 (video backgrounds), Discord Rich Presence, local HTTP API. |
 | `sonusitory-app` | egui/eframe UI: `theme` (M3 palette generated from a seed, typography and icons), `components` (buttons, sliders, cards, table, menus), `views` (screens), `i18n` (English/Spanish). Views only **emit `Action`s** (Command pattern); `SonusitoryApp` is the composition root and the only place that mutates state. |
 
 ## User data
 
 | | Windows | Linux |
 |---|---|---|
-| Settings, playlists and downloaded covers and your backgrounds (`settings.json`, `playlists.json`, `album-art/`, `backgrounds/`) | `%APPDATA%\Sonusitory\config\` | `~/.config/sonusitory/` |
+| Settings, playlists and downloaded covers and your backgrounds (`settings.json`, `playlists.json`, `album-art/`, `backgrounds/`, `widget/`) | `%APPDATA%\Sonusitory\config\` | `~/.config/sonusitory/` |
 | Library and downloaded lyrics (`library.json`, `lyrics/*.lrc`) | `%LOCALAPPDATA%\Sonusitory\cache\` | `~/.cache/sonusitory/` |
 
 ## Credits

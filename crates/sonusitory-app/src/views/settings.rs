@@ -7,6 +7,7 @@ use crate::settings::{LyricsAlign, NowPlayingBackground, Settings, ThemeMode};
 use crate::theme::{self, ACCENTS, Palette, Weight, color, icons, type_scale};
 use crate::wallpaper;
 use eframe::egui::{self, Align2, CornerRadius, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
+use sonusitory_infrastructure::LocalApi;
 use std::path::Path;
 
 pub struct Props<'a> {
@@ -15,6 +16,7 @@ pub struct Props<'a> {
     pub track_count: usize,
     pub album_count: usize,
     pub importing_background: bool,
+    pub api_error: Option<&'a str>,
 }
 
 pub fn show(ui: &mut Ui, props: &Props, covers: &mut CoverCache, actions: &mut Vec<Action>) -> bool {
@@ -301,8 +303,56 @@ fn now_playing_section(ui: &mut Ui, props: &Props, s: &mut Settings, covers: &mu
                     fields::switch(ui, &mut s.discord_presence);
                 },
             );
+            row(
+                ui,
+                icons::CAST,
+                tr("Widget and local API", "Widget y API local"),
+                tr("The current song, for OBS and other programs on this PC.", "La canción actual, para OBS y otros programas de este PC."),
+                |ui| {
+                    fields::switch(ui, &mut s.local_api);
+                },
+            );
+            if s.local_api {
+                api_rows(ui, props.api_error, actions);
+            }
         },
     );
+}
+
+/// Addresses of the local API, or why it isn't available.
+fn api_rows(ui: &mut Ui, error: Option<&str>, actions: &mut Vec<Action>) {
+    let p = theme::palette(ui.ctx());
+    if let Some(error) = error {
+        let title = tr("Couldn't start", "No se pudo iniciar");
+        return row(ui, icons::INFO, title, error, |_| {});
+    }
+    for (glyph, path, hint) in [
+        (
+            icons::WIDGETS,
+            "/widget",
+            tr("Add this address to OBS as a Browser source.", "Agrega esta dirección en OBS como fuente de navegador."),
+        ),
+        (
+            icons::CODE,
+            "/now-playing",
+            tr(
+                "Song data in JSON, for your own widget or implementation.",
+                "Datos de la canción en JSON, para tu propio widget o implementación.",
+            ),
+        ),
+        (icons::IMAGE, "/cover", tr("Cover of the current song.", "Portada de la canción actual.")),
+    ] {
+        let url = LocalApi::url(path);
+        row(ui, glyph, &url, hint, |ui| {
+            if button::tonal_button(ui, Some(icons::COPY), tr("Copy", "Copiar")).clicked() {
+                actions.push(Action::CopyToClipboard(url.clone()));
+            }
+            let edit = tr("Edit the widget (HTML)", "Editar el widget (HTML)");
+            if path == "/widget" && button::icon_button(ui, icons::EDIT, p.on_surface_variant, edit).clicked() {
+                actions.push(Action::CustomizeWidget);
+            }
+        });
+    }
 }
 
 /// The user's images and videos: click to use one, with a button to remove it.
