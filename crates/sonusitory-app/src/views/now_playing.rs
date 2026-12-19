@@ -9,7 +9,10 @@ use crate::motion::{self, Spring};
 use crate::settings::{LyricsAlign, NowPlayingBackground, Settings};
 use crate::theme::{self, Weight, color, fmt_time, icons, type_scale};
 use crate::wallpaper::Wallpaper;
-use eframe::egui::{self, Align2, Color32, CornerRadius, Id, Rect, Sense, TextFormat, Ui, UiBuilder, Vec2, text::LayoutJob};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, Id, Rect, Sense, TextFormat, Ui, UiBuilder, Vec2, emath::TSTransform, epaint::TextShape,
+    text::LayoutJob,
+};
 use sonusitory_domain::{Lyrics, RepeatMode};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -65,6 +68,10 @@ pub struct Props<'a> {
 }
 
 const WHITE: Color32 = Color32::WHITE;
+
+/// Faint copies that add up to a blurred shadow: a single dark one outlines the steps of the letters' edges.
+const SOFT_SHADOW: [(f32, f32); 9] =
+    [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (0.0, 3.0), (2.0, 1.0), (-2.0, 1.0), (1.0, 2.0), (-1.0, 2.0)];
 
 pub fn show(ui: &mut Ui, props: &Props, env: &Env, covers: &mut CoverCache, state: &mut NowPlayingState, actions: &mut Vec<Action>) {
     let full = ui.max_rect();
@@ -466,6 +473,17 @@ fn lyrics(
     }
 }
 
+/// Font size a line is rasterized at before being scaled down to `size`. Twice as big, because egui thickens
+/// the edges of light text and they look jagged; while the line grows it moves in steps, because every
+/// distinct size stays in the glyph atlas.
+fn raster_size(size: f32, unfocused: f32, focus: f32) -> f32 {
+    const STEP: f32 = 1.25;
+    if focus <= 0.0 || focus >= 1.0 {
+        return size * 2.0;
+    }
+    unfocused * 2.0 * STEP.powf((size / unfocused).log(STEP).ceil())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn synced(
     ui: &mut Ui,
@@ -496,16 +514,18 @@ fn synced(
         // 0.98: margin so rounding at the smaller size doesn't push the last word down.
         let peak = (focused * wrap * 0.98 / one_line).clamp((focused * 0.6).max(unfocused).min(focused), focused);
         let size = unfocused + (peak - unfocused) * focus;
-        let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(theme::font(Weight::Display, size), WHITE));
+        let raster = raster_size(size, unfocused, focus);
+        let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(theme::font(Weight::Display, raster), WHITE));
         // Lines too long even then break where they break when focused, so they keep their shape as they grow.
-        job.wrap.max_width = wrap * size / peak.max(size);
+        job.wrap.max_width = wrap * raster / peak.max(size);
         job.halign = if align == LyricsAlign::Center { egui::Align::Center } else { egui::Align::LEFT };
         let galley = ui.fonts_mut(|f| f.layout_job(job));
-        let h = galley.size().y;
+        let scale = size / raster;
+        let h = galley.size().y * scale;
         if Some(i) == active {
             active_center = y + h / 2.0;
         }
-        layouts.push((y, galley, focus));
+        layouts.push((y, galley, scale, focus));
         y += h + unfocused * 0.55;
     }
 
@@ -529,9 +549,10 @@ fn synced(
 
     let painter = ui.painter().with_clip_rect(area);
     // Fade out at the top and bottom.
-    for (i, (top, galley, focus)) in layouts.iter().enumerate() {
+    for (i, (top, galley, scale, focus)) in layouts.iter().enumerate() {
         let y = area.top() + top - state.scroll.value;
-        let h = galley.size().y;
+        let rect = galley.rect * *scale;
+        let h = rect.height();
         if y + h < area.top() || y > area.bottom() {
             continue;
         }
@@ -542,18 +563,22 @@ fn synced(
         let edge = ((y - area.top()).min(area.bottom() - y - h) / 80.0).clamp(0.0, 1.0);
         let alpha = (base + (1.0 - base) * focus) * (0.25 + 0.75 * edge);
         let x = match align {
-            LyricsAlign::Center => area.center().x - galley.rect.center().x,
-            LyricsAlign::Left => area.left() - galley.rect.left(),
+            LyricsAlign::Center => area.center().x - rect.center().x,
+            LyricsAlign::Left => area.left() - rect.left(),
         };
-        let line_rect = Rect::from_min_size(egui::pos2(x + galley.rect.left(), y), galley.size());
+        let line_rect = Rect::from_min_size(egui::pos2(x + rect.left(), y), rect.size());
         let r = ui.interact(line_rect, Id::unique(("lyric-hit", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let hover = motion::toggle(&ctx, r.id, r.hovered(), motion::FAST);
         let alpha = (alpha + 0.25 * hover).min(1.0);
+        let mut shape = TextShape::new(egui::Pos2::ZERO, galley.clone(), WHITE);
+        shape.transform(TSTransform::from_scaling(*scale));
+        let paint = |x, y, color| painter.add(TextShape { pos: egui::pos2(x, y), ..shape.clone() }.with_override_text_color(color));
         if state.wallpaper.is_some() {
-            let shadow = egui::pos2(x + 1.0, y + 1.5);
-            painter.galley_with_override_text_color(shadow, galley.clone(), color::alpha(Color32::BLACK, alpha * 0.7));
+            for (dx, dy) in SOFT_SHADOW {
+                paint(x + dx, y + dy, color::alpha(Color32::BLACK, alpha * 0.14));
+            }
         }
-        painter.galley_with_override_text_color(egui::pos2(x, y), galley.clone(), color::alpha(WHITE, alpha));
+        paint(x, y, color::alpha(WHITE, alpha));
         if r.clicked() {
             let ms = lines[i].time_ms as i64 - offset_ms + 50;
             actions.push(Action::Seek(Duration::from_millis(ms.max(0) as u64)));
@@ -578,6 +603,22 @@ mod tests {
             (a.r() as i32 - b.r() as i32).abs() + (a.g() as i32 - b.g() as i32).abs() + (a.b() as i32 - b.b() as i32).abs()
         };
         assert!(step(at(0.0), at(1.0 / 60.0)) <= 6, "the change between frames is smooth");
+    }
+
+    #[test]
+    fn growing_lines_use_few_font_sizes() {
+        let (unfocused, peak) = (17.0, 50.0);
+        let mut rasters = Vec::new();
+        for i in 0..=1000 {
+            let focus = i as f32 / 1000.0;
+            let size = unfocused + (peak - unfocused) * focus;
+            let raster = raster_size(size, unfocused, focus);
+            assert!((1.99..=2.51).contains(&(raster / size)), "{raster} for {size}");
+            rasters.push(raster);
+        }
+        rasters.dedup();
+        assert!(rasters.len() <= 8, "{rasters:?}");
+        assert_eq!((rasters[0], rasters[rasters.len() - 1]), (unfocused * 2.0, peak * 2.0));
     }
 
     #[test]
