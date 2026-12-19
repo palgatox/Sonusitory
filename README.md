@@ -23,6 +23,7 @@ Sonusitory plays music files you already have: rips of your own CDs, purchases
 from DRM-free stores, your own recordings and projects, or freely licensed music.
 It doesn't stream, sell or download music. Lyrics (LRCLIB) and covers (Deezer)
 are the only things it fetches online, and both can be turned off in Settings.
+It only tells Discord what you're playing if you turn that on.
 
 ## Features
 
@@ -50,6 +51,10 @@ are the only things it fetches online, and both can be turned off in Settings.
 - Synced lyrics: the active line grows with an animation, scrolling uses a damped spring and lines fade with distance. Click a line to seek there; scroll the wheel to browse the rest.
 - Per-song sync adjustment (±0.5 s) and lyrics re-search.
 - Animated wavy progress bar (Material 3) and full screen (F11).
+
+**Discord** (off by default): your profile shows "Listening to" with the song, artist, album, progress and cover while music
+is playing. Turn it on in Settings → Now playing; the Discord desktop app has to be open. Covers are looked up on Deezer by
+artist and album, unless online covers are off; without one, the Sonusitory logo is shown.
 
 **Lyrics**, in this order: `.lrc` next to the song → lyrics in the tags → cache → LRCLIB. Synced lyrics are always
 preferred. Downloaded lyrics are stored as readable `.lrc` files.
@@ -128,7 +133,7 @@ sonusitory-app ──► sonusitory-application ──► sonusitory-domain
 |---|---|
 | `sonusitory-domain` | Models (`Track`, `Lyrics`, `PlayQueue`, `Playlist`), LRC parser and **ports**: `AudioOutput`, `LibraryScanner`, `LibraryStore`, `PlaylistStore`, `LyricsProvider`, `LyricsCache`, `ArtworkProvider`, `ArtworkSearch`, `AlbumArtStore`, `MediaSession`. No I/O. |
 | `sonusitory-application` | Use cases: `LibraryService` (album, artist and genre index, sorting and search), `LyricsService` (provider chain), `PlayerService` (queue + audio), `PlaylistService`, `ArtworkService`. |
-| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache, OpenH264 (video backgrounds). |
+| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache, OpenH264 (video backgrounds), Discord Rich Presence. |
 | `sonusitory-app` | egui/eframe UI: `theme` (M3 palette generated from a seed, typography and icons), `components` (buttons, sliders, cards, table, menus), `views` (screens), `i18n` (English/Spanish). Views only **emit `Action`s** (Command pattern); `SonusitoryApp` is the composition root and the only place that mutates state. |
 
 ## User data
@@ -154,4 +159,4 @@ distribute must stay under the same license, with their source code.
 ## Ideas
 
 Tag editor, equalizer, crossfade, incremental scanning, drag to reorder the queue, floating lyrics window,
-Discord Rich Presence, artist images.
+artist images.

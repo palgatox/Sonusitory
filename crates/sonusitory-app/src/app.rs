@@ -17,9 +17,9 @@ use sonusitory_application::{ArtworkService, Library, LibraryService, LyricsServ
 use sonusitory_domain::ports::{ArtworkCandidate, MediaCommand, MediaSession};
 use sonusitory_domain::{Lyrics, PlayQueue, PlaylistCover, Result as DomainResult, Track};
 use sonusitory_infrastructure::{
-    AUDIO_EXTENSIONS, AppPaths, DeezerArtwork, EmbeddedLyricsProvider, FileAlbumArtStore, FileLyricsCache, IMAGE_EXTENSIONS, ImportedFiles,
-    JsonLibraryStore, JsonPlaylistStore, LrclibProvider, RodioOutput, SidecarLrcProvider, SystemMediaSession, TagArtworkProvider,
-    TagScanner,
+    AUDIO_EXTENSIONS, AppPaths, DeezerArtwork, DiscordPresence, EmbeddedLyricsProvider, FileAlbumArtStore, FileLyricsCache,
+    IMAGE_EXTENSIONS, ImportedFiles, JsonLibraryStore, JsonPlaylistStore, LrclibProvider, RodioOutput, SidecarLrcProvider,
+    SystemMediaSession, TagArtworkProvider, TagScanner,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -83,6 +83,8 @@ pub struct SonusitoryApp {
     session_track: Option<PathBuf>,
     /// System media controls (optional: if they fail, the app keeps working).
     media: Option<Box<dyn MediaSession>>,
+    /// Only while it's turned on in Settings.
+    discord: Option<DiscordPresence>,
     artwork: Arc<ArtworkService>,
     art_job: Option<Task<ArtJob>>,
     /// The open file dialog; it answers with the action to dispatch (`None` if cancelled).
@@ -160,6 +162,7 @@ impl SonusitoryApp {
             background_import: None,
             session_track: None,
             media: None,
+            discord: None,
             artwork,
             art_job: None,
             picker: None,
@@ -311,6 +314,21 @@ impl SonusitoryApp {
             })
         });
         self.scan = Some(ScanJob { task, progress });
+    }
+
+    /// Shows the playing song on Discord; paused or turned off, nothing.
+    fn sync_discord(&mut self) {
+        if !self.settings.discord_presence {
+            self.discord = None;
+            return;
+        }
+        let artwork = &self.artwork;
+        let discord = self.discord.get_or_insert_with(|| {
+            let artwork = artwork.clone();
+            DiscordPresence::new(move |track| artwork.cover_url(track))
+        });
+        let track = self.player.current().filter(|_| self.player.is_playing());
+        discord.update(track, self.player.position(), self.player.speed(), self.settings.online_covers);
     }
 
     fn scan_progress(&self) -> Option<(usize, usize)> {
@@ -1102,6 +1120,7 @@ impl eframe::App for SonusitoryApp {
         for action in actions {
             self.dispatch(ctx, action);
         }
+        self.sync_discord();
         if self.player.is_playing() || self.scan.is_some() {
             ctx.request_repaint_after(Duration::from_millis(66));
         }

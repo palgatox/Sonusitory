@@ -292,6 +292,15 @@ fn now_playing_section(ui: &mut Ui, props: &Props, s: &mut Settings, covers: &mu
                     fields::switch(ui, &mut s.show_lyrics);
                 },
             );
+            row(
+                ui,
+                icons::HEADSET,
+                tr("Show on Discord", "Mostrar en Discord"),
+                tr("Your profile shows the current song. Covers from Deezer.", "Tu perfil muestra la canción actual. Portadas de Deezer."),
+                |ui| {
+                    fields::switch(ui, &mut s.discord_presence);
+                },
+            );
         },
     );
 }

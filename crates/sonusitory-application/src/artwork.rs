@@ -41,7 +41,15 @@ impl ArtworkService {
 
     /// Worth searching automatically? (known tags and never searched).
     pub fn should_fetch(&self, track: &Track) -> bool {
-        !UNKNOWN.contains(&track.album.as_str()) && !UNKNOWN.contains(&track.album_owner()) && !self.store.searched(&track.album_key())
+        is_tagged(track) && !self.store.searched(&track.album_key())
+    }
+
+    /// Public URL of the album's online cover, with the same match rule as the automatic search.
+    pub fn cover_url(&self, track: &Track) -> Result<Option<String>> {
+        if !is_tagged(track) {
+            return Ok(None);
+        }
+        Ok(self.candidates(track)?.into_iter().find(|c| matches(c, track)).map(|c| c.image_url))
     }
 
     /// Automatic search: only accepts an album and artist match, so another record's
@@ -55,6 +63,10 @@ impl ArtworkService {
         self.choose(track, best)?;
         Ok(true)
     }
+}
+
+fn is_tagged(track: &Track) -> bool {
+    !UNKNOWN.contains(&track.album.as_str()) && !UNKNOWN.contains(&track.album_owner())
 }
 
 fn matches(candidate: &ArtworkCandidate, track: &Track) -> bool {
