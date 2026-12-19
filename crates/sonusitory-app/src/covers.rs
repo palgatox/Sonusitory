@@ -69,7 +69,7 @@ impl CoverCache {
 
     /// Uploads what was decoded to the GPU and frees old textures. Call once per frame.
     pub fn begin_frame(&mut self, ctx: &egui::Context) {
-        self.now = ctx.input(|i| i.time);
+        let last_frame = std::mem::replace(&mut self.now, ctx.input(|i| i.time));
         while let Ok((key, decoded)) = self.results.try_recv() {
             let entry = match decoded {
                 Some((image, colors)) => {
@@ -88,7 +88,7 @@ impl CoverCache {
             self.entries.insert(key, entry);
         }
         let now = self.now;
-        self.entries.retain(|_, e| !matches!(e, Entry::Ready { last_used, .. } if now - *last_used > EVICT_AFTER_SECS));
+        self.entries.retain(|_, e| !matches!(e, Entry::Ready { last_used, .. } if left_view(*last_used, last_frame, now)));
     }
 
     /// Cover at resolution `size` (a value from `BUCKETS`). While that one isn't ready,
@@ -135,6 +135,12 @@ impl CoverCache {
             _ => None,
         })
     }
+}
+
+/// Unused for a while and also missing from the last frame: with the app idle there may be no
+/// frames for longer than the margin, and what is on screen must not be freed then.
+fn left_view(last_used: f64, last_frame: f64, now: f64) -> bool {
+    last_used < last_frame && now - last_used > EVICT_AFTER_SECS
 }
 
 fn decode(bytes: &[u8], size: u32) -> Option<(ColorImage, CoverColors)> {
@@ -226,6 +232,13 @@ mod tests {
         assert_eq!(bucket_for(525.0), 768, "420 px card at 125 % scaling");
         assert_eq!(bucket_for(1680.0), 2048, "custom cover at 4× zoom");
         assert_eq!(bucket_for(9000.0), 2048);
+    }
+
+    #[test]
+    fn idle_time_does_not_free_visible_covers() {
+        assert!(!left_view(10.0, 10.0, 60.0), "drawn in the last frame, before a long pause");
+        assert!(!left_view(59.0, 60.0, 60.1), "just left the view: kept for a while");
+        assert!(left_view(10.0, 60.0, 60.1));
     }
 
     #[test]

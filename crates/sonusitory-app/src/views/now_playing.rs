@@ -8,6 +8,7 @@ use crate::i18n::{self, tr};
 use crate::motion::{self, Spring};
 use crate::settings::{LyricsAlign, NowPlayingBackground, Settings};
 use crate::theme::{self, Weight, color, fmt_time, icons, type_scale};
+use crate::wallpaper::Wallpaper;
 use eframe::egui::{self, Align2, Color32, CornerRadius, Id, Rect, Sense, TextFormat, Ui, UiBuilder, Vec2, text::LayoutJob};
 use sonusitory_domain::{Lyrics, RepeatMode};
 use std::path::PathBuf;
@@ -31,6 +32,30 @@ pub struct NowPlayingState {
     from_colors: [Color32; 4],
     to_colors: [Color32; 4],
     colors_changed_at: f64,
+    /// The user's background. It stays open (paused) outside this screen, to be there at once on return.
+    wallpaper: Option<Wallpaper>,
+    /// The one that will replace it as soon as it has something to show.
+    opening: Option<Wallpaper>,
+}
+
+impl NowPlayingState {
+    /// Opens the chosen background ahead of time, so the screen never shows it loading.
+    pub fn sync_wallpaper(&mut self, ctx: &egui::Context, mode: &NowPlayingBackground) {
+        let NowPlayingBackground::Custom(path) = mode else {
+            (self.wallpaper, self.opening) = (None, None);
+            return;
+        };
+        if self.wallpaper.as_ref().is_some_and(|w| w.path() == path) {
+            self.opening = None;
+            return;
+        }
+        if self.opening.as_ref().is_none_or(|w| w.path() != path) {
+            self.opening = Some(Wallpaper::open(ctx, path));
+        }
+        if self.opening.as_mut().is_some_and(Wallpaper::loaded) {
+            self.wallpaper = self.opening.take();
+        }
+    }
 }
 
 pub struct Props<'a> {
@@ -57,7 +82,7 @@ pub fn show(ui: &mut Ui, props: &Props, env: &Env, covers: &mut CoverCache, stat
         return;
     };
     let cover_colors = covers.any(&track.path).map(|(_, c)| c);
-    background(ui, full, cover_colors.map(|c| c.swatches), env.settings.now_playing_background, state, now);
+    background(ui, full, cover_colors.map(|c| c.swatches), &env.settings.now_playing_background, state, now);
 
     if state.track.as_ref() != Some(&track.path) {
         state.track = Some(track.path.clone());
@@ -229,10 +254,7 @@ fn controls(ui: &mut Ui, rect: Rect, props: &Props, env: &Env, track: &sonusitor
     let s = env.settings;
     if button::icon_button(&mut r, icons::WALLPAPER, WHITE, tr("Change background", "Cambiar fondo")).clicked() {
         let mut next = s.clone();
-        next.now_playing_background = match s.now_playing_background {
-            NowPlayingBackground::Gradient => NowPlayingBackground::Solid,
-            NowPlayingBackground::Solid => NowPlayingBackground::Gradient,
-        };
+        next.now_playing_background = s.next_background();
         actions.push(Action::UpdateSettings(Box::new(next)));
     }
     if button::toggle_button(
@@ -292,8 +314,9 @@ fn top_bar(ui: &mut Ui, full: Rect, props: &Props, settings: &Settings, track_ke
     });
 }
 
-/// Background: animated mesh gradient (or solid color) with a cross-fade between songs.
-fn background(ui: &Ui, rect: Rect, swatches: Option<[Color32; 4]>, mode: NowPlayingBackground, state: &mut NowPlayingState, now: f64) {
+/// Background: the user's image or video, or else an animated mesh gradient (or solid color)
+/// with a cross-fade between songs.
+fn background(ui: &Ui, rect: Rect, swatches: Option<[Color32; 4]>, mode: &NowPlayingBackground, state: &mut NowPlayingState, now: f64) {
     // Brighter than the bar: the gradient's motion has to be noticeable.
     let target = swatches.map_or([Color32::from_rgb(40, 30, 70); 4], |s| s.map(|c| darken_to(c, 0.22)));
     if target != state.to_colors {
@@ -309,11 +332,14 @@ fn background(ui: &Ui, rect: Rect, swatches: Option<[Color32; 4]>, mode: NowPlay
         ui.ctx().request_repaint();
     }
 
+    let custom = state.wallpaper.as_mut().is_some_and(|w| w.show(ui, rect));
     match mode {
+        _ if custom => {}
         NowPlayingBackground::Solid => {
             ui.painter().rect_filled(rect, 0.0, colors[0]);
         }
-        NowPlayingBackground::Gradient => {
+        // Also if the custom one can't be read.
+        NowPlayingBackground::Gradient | NowPlayingBackground::Custom(_) => {
             let time = now as f32;
             let (cols, rows) = (40u32, 26u32);
             let mut mesh = egui::Mesh::default();
@@ -335,8 +361,8 @@ fn background(ui: &Ui, rect: Rect, swatches: Option<[Color32; 4]>, mode: NowPlay
             ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
     }
-    // Dark veil + top/bottom vignette for legibility.
-    ui.painter().rect_filled(rect, 0.0, color::alpha(Color32::BLACK, 0.2));
+    // Dark veil + top/bottom vignette for legibility (a custom background can be any color).
+    ui.painter().rect_filled(rect, 0.0, color::alpha(Color32::BLACK, if custom { 0.5 } else { 0.2 }));
     let band = rect.height() * 0.2;
     super::detail::gradient(
         ui,
@@ -511,6 +537,8 @@ fn synced(
         }
         let distance = active.map_or(3.0, |a| (i as f32 - a as f32).abs());
         let base = (0.5 - 0.07 * (distance - 1.0).max(0.0)).max(0.22);
+        // Images and videos have bright or busy areas: inactive lines need more presence.
+        let base = if state.wallpaper.is_some() { base * 1.6 } else { base };
         let edge = ((y - area.top()).min(area.bottom() - y - h) / 80.0).clamp(0.0, 1.0);
         let alpha = (base + (1.0 - base) * focus) * (0.25 + 0.75 * edge);
         let x = match align {
@@ -520,7 +548,12 @@ fn synced(
         let line_rect = Rect::from_min_size(egui::pos2(x + galley.rect.left(), y), galley.size());
         let r = ui.interact(line_rect, Id::unique(("lyric-hit", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let hover = motion::toggle(&ctx, r.id, r.hovered(), motion::FAST);
-        painter.galley_with_override_text_color(egui::pos2(x, y), galley.clone(), color::alpha(WHITE, (alpha + 0.25 * hover).min(1.0)));
+        let alpha = (alpha + 0.25 * hover).min(1.0);
+        if state.wallpaper.is_some() {
+            let shadow = egui::pos2(x + 1.0, y + 1.5);
+            painter.galley_with_override_text_color(shadow, galley.clone(), color::alpha(Color32::BLACK, alpha * 0.7));
+        }
+        painter.galley_with_override_text_color(egui::pos2(x, y), galley.clone(), color::alpha(WHITE, alpha));
         if r.clicked() {
             let ms = lines[i].time_ms as i64 - offset_ms + 50;
             actions.push(Action::Seek(Duration::from_millis(ms.max(0) as u64)));

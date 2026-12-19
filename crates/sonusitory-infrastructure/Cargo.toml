@@ -14,3 +14,5 @@ ureq = { version = "3", features = ["json"] }
 walkdir = "3"
 directories = "6"
 souvlaki = "0.9"
+openh264 = "0.9"
+re_mp4 = "0.6"

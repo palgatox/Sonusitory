@@ -4,21 +4,22 @@ use crate::covers::CoverCache;
 use crate::i18n::tr;
 use crate::motion;
 use crate::session::Session;
-use crate::settings::{Settings, ThemeMode};
+use crate::settings::{NowPlayingBackground, Settings, ThemeMode};
 use crate::theme::{self, Palette};
 use crate::views::detail::{self, Subject};
 use crate::views::now_playing::{self, LyricsStatus, NowPlayingState};
 use crate::views::now_playing_bar::{self, PlayerSnapshot};
 use crate::views::overlays::{self, Snackbar};
 use crate::views::{Env, app_bar, dialogs, library, queue, settings as settings_view};
+use crate::wallpaper;
 use eframe::egui::{self, Key, Modifiers, ViewportCommand};
 use sonusitory_application::{ArtworkService, Library, LibraryService, LyricsService, PlayerService, PlaylistService, search_title};
 use sonusitory_domain::ports::{ArtworkCandidate, MediaCommand, MediaSession};
 use sonusitory_domain::{Lyrics, PlayQueue, PlaylistCover, Result as DomainResult, Track};
 use sonusitory_infrastructure::{
-    AUDIO_EXTENSIONS, AppPaths, DeezerArtwork, EmbeddedLyricsProvider, FileAlbumArtStore, FileLyricsCache, IMAGE_EXTENSIONS,
-    JsonLibraryStore, JsonPlaylistStore, LrclibProvider, PlaylistCoverStore, RodioOutput, SidecarLrcProvider, SystemMediaSession,
-    TagArtworkProvider, TagScanner,
+    AUDIO_EXTENSIONS, AppPaths, DeezerArtwork, EmbeddedLyricsProvider, FileAlbumArtStore, FileLyricsCache, IMAGE_EXTENSIONS, ImportedFiles,
+    JsonLibraryStore, JsonPlaylistStore, LrclibProvider, RodioOutput, SidecarLrcProvider, SystemMediaSession, TagArtworkProvider,
+    TagScanner,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -74,7 +75,10 @@ pub struct SonusitoryApp {
     applied_theme: Option<Palette>,
     /// Playlist the current playback came from (to append what gets added to it).
     playing_playlist: Option<u64>,
-    cover_store: PlaylistCoverStore,
+    cover_store: ImportedFiles,
+    background_store: Arc<ImportedFiles>,
+    /// Backgrounds being copied: the ones added and the names that failed.
+    background_import: Option<Task<(Vec<PathBuf>, Vec<String>)>>,
     /// Current track recorded in `session.json` (rewritten when it changes).
     session_track: Option<PathBuf>,
     /// System media controls (optional: if they fail, the app keeps working).
@@ -119,7 +123,8 @@ impl SonusitoryApp {
         ));
         let playlists = PlaylistService::new(Box::new(JsonPlaylistStore::new(paths.playlists_file())));
         let library = library_service.load_cached();
-        let cover_store = PlaylistCoverStore::new(paths.playlist_covers_dir());
+        let cover_store = ImportedFiles::new(paths.playlist_covers_dir());
+        let background_store = Arc::new(ImportedFiles::new(paths.backgrounds_dir()));
         let album_art = FileAlbumArtStore::new(paths.album_art_dir());
         let artwork = Arc::new(ArtworkService::new(Box::new(DeezerArtwork::default()), Box::new(album_art.clone())));
         let (art_requests, art_results) = spawn_art_fetcher(ctx, artwork.clone());
@@ -151,6 +156,8 @@ impl SonusitoryApp {
             applied_theme: None,
             playing_playlist: None,
             cover_store,
+            background_store,
+            background_import: None,
             session_track: None,
             media: None,
             artwork,
@@ -226,6 +233,12 @@ impl SonusitoryApp {
             "playlists" => Route::Library(Tab::Playlists),
             "settings" => Route::Settings,
             "now-playing" => Route::NowPlaying,
+            "add-background" => {
+                // Files taken from the `SONUSITORY_BACKGROUNDS` path list.
+                let files = std::env::var_os("SONUSITORY_BACKGROUNDS").unwrap_or_default();
+                self.dispatch(ctx, Action::BackgroundsChosen(std::env::split_paths(&files).collect()));
+                Route::Settings
+            }
             "album" => Route::Album(n),
             "album-art" => {
                 self.dispatch(ctx, Action::SearchAlbumArt { album: n, query: None });
@@ -386,6 +399,27 @@ impl SonusitoryApp {
                 }
                 self.toast(ctx, tr("Cover saved", "Portada guardada"));
             }
+        }
+    }
+
+    /// Adds the backgrounds that finished copying and switches to the last one.
+    fn poll_background_import(&mut self, ctx: &egui::Context) {
+        let Some((added, failed)) = self.background_import.as_ref().and_then(Task::poll) else { return };
+        self.background_import = None;
+        if let Some(last) = added.last() {
+            self.settings.now_playing_background = NowPlayingBackground::Custom(last.clone());
+            self.settings.backgrounds.extend(added);
+            self.save_settings();
+        }
+        if !failed.is_empty() {
+            let names = failed.join(", ");
+            self.toast(
+                ctx,
+                tr(
+                    format!("Couldn't add {names}. Videos must be MP4 with H.264."),
+                    format!("No se pudo agregar {names}. Los videos deben ser MP4 con H.264."),
+                ),
+            );
         }
     }
 
@@ -644,7 +678,7 @@ impl SonusitoryApp {
                 let imported = match cover {
                     // The chosen image is copied to the app folder (the original may move).
                     Some(c) if !self.cover_store.owns(&c.image) => {
-                        self.cover_store.import(id, &c.image).map(|image| Some(PlaylistCover { image, ..c }))
+                        self.cover_store.import(&format!("playlist-{id}"), &c.image).map(|image| Some(PlaylistCover { image, ..c }))
                     }
                     other => Ok(other),
                 };
@@ -766,6 +800,36 @@ impl SonusitoryApp {
                 if online_changed && matches!(self.lyrics, LyricsStatus::NotFound) {
                     self.sync_lyrics(ctx, true);
                 }
+                Ok(())
+            }
+            Action::AddBackgrounds => {
+                self.pick(ctx, || {
+                    rfd::FileDialog::new()
+                        .set_title(tr("Choose images or videos", "Elige imágenes o videos"))
+                        .add_filter(
+                            tr("Images and videos", "Imágenes y videos"),
+                            &[&wallpaper::IMAGE_EXTENSIONS[..], &wallpaper::VIDEO_EXTENSIONS[..]].concat(),
+                        )
+                        .pick_files()
+                        .map(Action::BackgroundsChosen)
+                });
+                Ok(())
+            }
+            Action::BackgroundsChosen(files) => {
+                if self.background_import.is_none() {
+                    let store = self.background_store.clone();
+                    self.background_import = Some(Task::spawn(ctx, move || import_backgrounds(&store, &files)));
+                }
+                Ok(())
+            }
+            Action::RemoveBackground(path) => {
+                self.settings.backgrounds.retain(|b| *b != path);
+                if self.settings.now_playing_background == NowPlayingBackground::Custom(path.clone()) {
+                    self.settings.now_playing_background = NowPlayingBackground::default();
+                }
+                self.save_settings();
+                self.background_store.discard(&path);
+                self.background_store.discard(&wallpaper::thumbnail_path(&path));
                 Ok(())
             }
             Action::RefreshLyrics => {
@@ -914,6 +978,20 @@ fn media_action(command: MediaCommand, playing: bool, position: Duration) -> Opt
     })
 }
 
+fn import_backgrounds(store: &ImportedFiles, files: &[PathBuf]) -> (Vec<PathBuf>, Vec<String>) {
+    let (mut added, mut failed) = (Vec::new(), Vec::new());
+    for (i, file) in files.iter().enumerate() {
+        match wallpaper::import(store, &format!("background-{i}"), file) {
+            Ok(copy) => added.push(copy),
+            Err(e) => {
+                eprintln!("background {}: {e}", file.display());
+                failed.push(file.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            }
+        }
+    }
+    (added, failed)
+}
+
 fn pick_image() -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title(tr("Choose an image for the playlist", "Elige una imagen para la playlist"))
@@ -990,6 +1068,8 @@ impl eframe::App for SonusitoryApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_background();
         self.poll_art_job(ctx);
+        self.poll_background_import(ctx);
+        self.now_playing.sync_wallpaper(ctx, &self.settings.now_playing_background);
         if let Some(chosen) = self.picker.as_ref().and_then(Task::poll) {
             self.picker = None;
             if let Some(action) = chosen {
@@ -1107,8 +1187,9 @@ impl eframe::App for SonusitoryApp {
                             scanning,
                             track_count: self.library.tracks.len(),
                             album_count: self.library.albums.len(),
+                            importing_background: self.background_import.is_some(),
                         };
-                        settings_view::show(ui, &props, &mut actions)
+                        settings_view::show(ui, &props, &mut self.covers, &mut actions)
                     }
                     Route::NowPlaying => false,
                 };

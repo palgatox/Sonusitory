@@ -51,6 +51,11 @@ impl AppPaths {
         self.config.join("playlist-covers")
     }
 
+    /// Copies of the user's now playing backgrounds.
+    pub fn backgrounds_dir(&self) -> PathBuf {
+        self.config.join("backgrounds")
+    }
+
     pub fn library_file(&self) -> PathBuf {
         self.cache.join("library.json")
     }

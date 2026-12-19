@@ -182,6 +182,10 @@ pub enum Action {
     RemoveFolder(usize),
     Rescan,
     UpdateSettings(Box<Settings>),
+    AddBackgrounds,
+    /// Images and videos chosen in the Add background dialog.
+    BackgroundsChosen(Vec<PathBuf>),
+    RemoveBackground(PathBuf),
     RefreshLyrics,
     ShiftLyrics(i64),
 }

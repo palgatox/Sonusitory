@@ -1,19 +1,23 @@
 use crate::action::Action;
 use crate::components::slider::{self, SliderColors};
-use crate::components::{button, fields, text};
+use crate::components::{button, cover, fields, text};
+use crate::covers::CoverCache;
 use crate::i18n::{Language, tr};
 use crate::settings::{LyricsAlign, NowPlayingBackground, Settings, ThemeMode};
 use crate::theme::{self, ACCENTS, Palette, Weight, color, icons, type_scale};
-use eframe::egui::{self, Align2, CornerRadius, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2};
+use crate::wallpaper;
+use eframe::egui::{self, Align2, CornerRadius, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
+use std::path::Path;
 
 pub struct Props<'a> {
     pub settings: &'a Settings,
     pub scanning: Option<(usize, usize)>,
     pub track_count: usize,
     pub album_count: usize,
+    pub importing_background: bool,
 }
 
-pub fn show(ui: &mut Ui, props: &Props, actions: &mut Vec<Action>) -> bool {
+pub fn show(ui: &mut Ui, props: &Props, covers: &mut CoverCache, actions: &mut Vec<Action>) -> bool {
     let original = props.settings;
     let mut s = original.clone();
     let out = ScrollArea::vertical()
@@ -30,7 +34,7 @@ pub fn show(ui: &mut Ui, props: &Props, actions: &mut Vec<Action>) -> bool {
                     ui.add_space(24.0);
                     library_section(ui, props, &mut s, actions);
                     appearance_section(ui, &mut s);
-                    now_playing_section(ui, &mut s);
+                    now_playing_section(ui, props, &mut s, covers, actions);
                     lyrics_section(ui, &mut s);
                     shortcuts_section(ui);
                     about_section(ui);
@@ -259,20 +263,26 @@ fn appearance_section(ui: &mut Ui, s: &mut Settings) {
     );
 }
 
-fn now_playing_section(ui: &mut Ui, s: &mut Settings) {
+fn now_playing_section(ui: &mut Ui, props: &Props, s: &mut Settings, covers: &mut CoverCache, actions: &mut Vec<Action>) {
     section(
         ui,
         tr("Now playing", "Reproduciendo"),
         tr("Full screen with cover, lyrics and controls.", "Pantalla completa con portada, letra y controles."),
         |ui| {
             row(ui, icons::WALLPAPER, tr("Background", "Fondo"), "", |ui| {
-                let selected = usize::from(s.now_playing_background == NowPlayingBackground::Solid);
+                // With a custom background neither is selected.
+                let selected = match s.now_playing_background {
+                    NowPlayingBackground::Gradient => 0,
+                    NowPlayingBackground::Solid => 1,
+                    NowPlayingBackground::Custom(_) => usize::MAX,
+                };
                 if let Some(i) =
                     fields::segmented(ui, &[tr("Animated gradient", "Degradado animado"), tr("Solid color", "Color sólido")], selected)
                 {
                     s.now_playing_background = if i == 0 { NowPlayingBackground::Gradient } else { NowPlayingBackground::Solid };
                 }
             });
+            backgrounds(ui, props, s, covers, actions);
             row(
                 ui,
                 icons::LYRICS,
@@ -284,6 +294,86 @@ fn now_playing_section(ui: &mut Ui, s: &mut Settings) {
             );
         },
     );
+}
+
+/// The user's images and videos: click to use one, with a button to remove it.
+fn backgrounds(ui: &mut Ui, props: &Props, s: &mut Settings, covers: &mut CoverCache, actions: &mut Vec<Action>) {
+    row(
+        ui,
+        icons::IMAGE,
+        tr("Your backgrounds", "Tus fondos"),
+        tr("Images or MP4 videos (H.264), copied to the app's folder.", "Imágenes o videos MP4 (H.264), copiados a la carpeta de la app."),
+        |ui| {
+            if props.importing_background {
+                ui.spinner();
+            } else if button::tonal_button(ui, Some(icons::ADD), tr("Add", "Agregar")).clicked() {
+                actions.push(Action::AddBackgrounds);
+            }
+        },
+    );
+    let p = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.add_space(52.0);
+        let note = egui::Frame::new().fill(p.secondary_container).corner_radius(12).inner_margin(egui::Margin::symmetric(12, 10));
+        note.show(ui, |ui| {
+            let (icon, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+            button::paint_icon(ui, icon.center(), icons::INFO, 18.0, p.on_secondary_container);
+            let text = tr("Videos use more memory and CPU.", "Los videos consumen más memoria y CPU.");
+            ui.add(egui::Label::new(egui::RichText::new(text).font(type_scale::body_medium()).color(p.on_secondary_container)).wrap());
+        });
+        ui.add_space(12.0);
+    });
+    ui.add_space(12.0);
+    if s.backgrounds.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.add_space(52.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(12.0);
+            for path in &s.backgrounds {
+                let selected = matches!(&s.now_playing_background, NowPlayingBackground::Custom(b) if b == path);
+                match background_tile(ui, path, selected, covers) {
+                    Some(TileClick::Use) => s.now_playing_background = NowPlayingBackground::Custom(path.clone()),
+                    Some(TileClick::Remove) => actions.push(Action::RemoveBackground(path.clone())),
+                    None => {}
+                }
+            }
+        });
+    });
+    ui.add_space(12.0);
+}
+
+enum TileClick {
+    Use,
+    Remove,
+}
+
+fn background_tile(ui: &mut Ui, path: &Path, selected: bool, covers: &mut CoverCache) -> Option<TileClick> {
+    let p = theme::palette(ui.ctx());
+    let radius = CornerRadius::same(12);
+    let (rect, tile) = ui.allocate_exact_size(Vec2::new(176.0, 99.0), Sense::click());
+    cover::paint(ui, covers, Some(&wallpaper::thumbnail_path(path)), rect, radius, 1.0);
+    if selected {
+        ui.painter().rect_stroke(rect, radius, Stroke::new(3.0, p.primary), StrokeKind::Outside);
+    } else if tile.hovered() {
+        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, p.outline), StrokeKind::Outside);
+    }
+    let badge = |ui: &Ui, center: egui::Pos2| ui.painter().circle_filled(center, 14.0, color::alpha(egui::Color32::BLACK, 0.6));
+    if wallpaper::is_video(path) {
+        let center = rect.left_bottom() + Vec2::new(20.0, -20.0);
+        badge(ui, center);
+        button::paint_icon(ui, center, icons::PLAY, 18.0, egui::Color32::WHITE);
+    }
+    let corner = Rect::from_center_size(rect.right_top() + Vec2::new(-20.0, 20.0), Vec2::splat(28.0));
+    badge(ui, corner.center());
+    let mut child = ui.new_child(UiBuilder::new().id_salt(path).max_rect(corner));
+    let remove =
+        button::icon_button_sized(&mut child, icons::CLOSE, 28.0, 16.0, egui::Color32::WHITE, tr("Remove background", "Quitar fondo"));
+    if remove.clicked() {
+        return Some(TileClick::Remove);
+    }
+    tile.clicked().then_some(TileClick::Use)
 }
 
 fn lyrics_section(ui: &mut Ui, s: &mut Settings) {

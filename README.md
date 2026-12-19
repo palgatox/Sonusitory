@@ -46,6 +46,7 @@ are the only things it fetches online, and both can be turned off in Settings.
 
 **Now playing**
 - Animated gradient background from the cover colors (or a solid color) that cross-fades on song change.
+- Your own backgrounds: add images (JPG, PNG, WebP, BMP) and looping videos (MP4 with H.264, without sound) in Settings, and switch between them from this screen. They're never stretched: they fill the window, or show whole over a blurred copy when the shape is too different (a vertical video on a horizontal window, or the other way around).
 - Synced lyrics: the active line grows with an animation, scrolling uses a damped spring and lines fade with distance. Click a line to seek there; scroll the wheel to browse the rest.
 - Per-song sync adjustment (±0.5 s) and lyrics re-search.
 - Animated wavy progress bar (Material 3) and full screen (F11).
@@ -127,20 +128,21 @@ sonusitory-app ──► sonusitory-application ──► sonusitory-domain
 |---|---|
 | `sonusitory-domain` | Models (`Track`, `Lyrics`, `PlayQueue`, `Playlist`), LRC parser and **ports**: `AudioOutput`, `LibraryScanner`, `LibraryStore`, `PlaylistStore`, `LyricsProvider`, `LyricsCache`, `ArtworkProvider`, `ArtworkSearch`, `AlbumArtStore`, `MediaSession`. No I/O. |
 | `sonusitory-application` | Use cases: `LibraryService` (album, artist and genre index, sorting and search), `LyricsService` (provider chain), `PlayerService` (queue + audio), `PlaylistService`, `ArtworkService`. |
-| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache. |
+| `sonusitory-infrastructure` | Adapters: lofty (tags and covers), rodio/symphonia (audio), ureq (LRCLIB, Deezer), souvlaki (system controls), JSON and disk cache, OpenH264 (video backgrounds). |
 | `sonusitory-app` | egui/eframe UI: `theme` (M3 palette generated from a seed, typography and icons), `components` (buttons, sliders, cards, table, menus), `views` (screens), `i18n` (English/Spanish). Views only **emit `Action`s** (Command pattern); `SonusitoryApp` is the composition root and the only place that mutates state. |
 
 ## User data
 
 | | Windows | Linux |
 |---|---|---|
-| Settings, playlists and downloaded covers (`settings.json`, `playlists.json`, `album-art/`) | `%APPDATA%\Sonusitory\config\` | `~/.config/sonusitory/` |
+| Settings, playlists and downloaded covers and your backgrounds (`settings.json`, `playlists.json`, `album-art/`, `backgrounds/`) | `%APPDATA%\Sonusitory\config\` | `~/.config/sonusitory/` |
 | Library and downloaded lyrics (`library.json`, `lyrics/*.lrc`) | `%LOCALAPPDATA%\Sonusitory\cache\` | `~/.cache/sonusitory/` |
 
 ## Credits
 
 - Lyrics: [LRCLIB](https://lrclib.net).
 - Online covers: [Deezer API](https://developers.deezer.com/api).
+- Video backgrounds: [OpenH264](https://github.com/cisco/openh264), © Cisco Systems, BSD 2-Clause, compiled from source.
 - Typeface: [Inter](https://rsms.me/inter), SIL Open Font License 1.1 (`crates/sonusitory-app/assets/fonts/OFL.txt`).
 - Icons: [Material Icons](https://fonts.google.com/icons), Apache 2.0 (`crates/sonusitory-app/assets/icons/LICENSE`).
 

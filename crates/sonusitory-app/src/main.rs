@@ -12,6 +12,7 @@ mod session;
 mod settings;
 mod theme;
 mod views;
+mod wallpaper;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

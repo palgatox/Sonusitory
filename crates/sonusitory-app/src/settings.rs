@@ -16,13 +16,15 @@ pub enum ThemeMode {
     System,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum NowPlayingBackground {
     /// Animated gradient with the cover colors.
     #[default]
     Gradient,
     /// Solid cover color.
     Solid,
+    /// One of `Settings::backgrounds`.
+    Custom(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -55,6 +57,8 @@ pub struct Settings {
     /// Per-song lyrics offset (ms), key = `Track::key()`.
     pub lyrics_offsets: HashMap<String, i64>,
     pub now_playing_background: NowPlayingBackground,
+    /// Images and videos added by the user (copies in the app's folder).
+    pub backgrounds: Vec<PathBuf>,
     pub tab: Tab,
     pub album_sort: AlbumSort,
     pub album_ascending: bool,
@@ -87,6 +91,7 @@ impl Default for Settings {
             lyrics_align: LyricsAlign::Center,
             lyrics_offsets: HashMap::new(),
             now_playing_background: NowPlayingBackground::Gradient,
+            backgrounds: Vec::new(),
             tab: Tab::Albums,
             album_sort: AlbumSort::Title,
             album_ascending: true,
@@ -102,6 +107,16 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The background after the current one: gradient, solid color and then the user's.
+    pub fn next_background(&self) -> NowPlayingBackground {
+        let custom = |i: usize| self.backgrounds.get(i).cloned().map_or(NowPlayingBackground::Gradient, NowPlayingBackground::Custom);
+        match &self.now_playing_background {
+            NowPlayingBackground::Gradient => NowPlayingBackground::Solid,
+            NowPlayingBackground::Solid => custom(0),
+            NowPlayingBackground::Custom(path) => custom(self.backgrounds.iter().position(|b| b == path).map_or(0, |i| i + 1)),
+        }
+    }
+
     pub fn load(path: &Path) -> Self {
         json_file::read(path).unwrap_or_default()
     }
@@ -110,5 +125,22 @@ impl Settings {
         if let Err(e) = json_file::write(path, self) {
             eprintln!("couldn't save the settings: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_button_goes_through_all_of_them() {
+        let mut s = Settings { backgrounds: vec!["a.mp4".into(), "b.jpg".into()], ..Default::default() };
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            s.now_playing_background = s.next_background();
+            seen.push(s.now_playing_background.clone());
+        }
+        use NowPlayingBackground::{Custom, Gradient, Solid};
+        assert_eq!(seen, [Solid, Custom("a.mp4".into()), Custom("b.jpg".into()), Gradient, Solid]);
     }
 }

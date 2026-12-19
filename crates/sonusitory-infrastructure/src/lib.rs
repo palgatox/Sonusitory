@@ -5,6 +5,7 @@ pub mod artwork;
 pub mod audio;
 pub mod decode_ahead;
 pub mod deezer;
+pub mod imported_files;
 pub mod json_file;
 pub mod library_store;
 pub mod lrclib;
@@ -12,23 +13,24 @@ pub mod lyrics_cache;
 pub mod lyrics_local;
 pub mod media_session;
 pub mod paths;
-pub mod playlist_covers;
 pub mod prefetch;
 pub mod scanner;
 mod tags;
+pub mod video;
 
 pub use album_art::FileAlbumArtStore;
 pub use artwork::{IMAGE_EXTENSIONS, TagArtworkProvider};
 pub use audio::RodioOutput;
 pub use deezer::DeezerArtwork;
+pub use imported_files::ImportedFiles;
 pub use library_store::{JsonLibraryStore, JsonPlaylistStore};
 pub use lrclib::LrclibProvider;
 pub use lyrics_cache::FileLyricsCache;
 pub use lyrics_local::{EmbeddedLyricsProvider, SidecarLrcProvider};
 pub use media_session::SystemMediaSession;
 pub use paths::AppPaths;
-pub use playlist_covers::PlaylistCoverStore;
 pub use scanner::TagScanner;
+pub use video::VideoReader;
 
 /// Audio formats only. Video containers (mp4, webm, mkv/mka) are excluded even
 /// though the decoder supports them: otherwise downloaded videos show up as songs.
