@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 use sonusitory_domain::ports::{LibraryScanner, LibraryStore};
 use sonusitory_domain::{Track, UNKNOWN_GENRE};
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct Album {
@@ -68,7 +70,11 @@ pub struct Library {
     by_path: HashMap<PathBuf, usize>,
     /// Album index of each track.
     album_of: Vec<usize>,
+    /// Last result of `all_tracks_sorted`.
+    sorted: RefCell<Option<SortedTracks>>,
 }
+
+type SortedTracks = ((TrackSort, bool), Arc<[Track]>);
 
 impl Library {
     pub fn from_tracks(mut tracks: Vec<Track>) -> Self {
@@ -124,7 +130,15 @@ impl Library {
         }
 
         let by_path = tracks.iter().enumerate().map(|(i, t)| (t.path.clone(), i)).collect();
-        Self { tracks, albums, artists: artist_map.into_values().collect(), genres: genre_map.into_values().collect(), by_path, album_of }
+        Self {
+            tracks,
+            albums,
+            artists: artist_map.into_values().collect(),
+            genres: genre_map.into_values().collect(),
+            by_path,
+            album_of,
+            sorted: RefCell::default(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -216,6 +230,20 @@ impl Library {
             directed(primary, ascending).then_with(|| cmp_text(&x.title, &y.title))
         });
         out
+    }
+
+    /// Every track in order. Remembers the last one: the song table asks for it on each frame,
+    /// and sorting a big library takes longer than drawing it.
+    pub fn all_tracks_sorted(&self, sort: TrackSort, ascending: bool) -> Arc<[Track]> {
+        let mut sorted = self.sorted.borrow_mut();
+        match &*sorted {
+            Some((order, tracks)) if *order == (sort, ascending) => tracks.clone(),
+            _ => {
+                let tracks: Arc<[Track]> = self.tracks_sorted(sort, ascending, "").into_iter().map(|i| self.tracks[i].clone()).collect();
+                *sorted = Some(((sort, ascending), tracks.clone()));
+                tracks
+            }
+        }
     }
 
     pub fn artists_sorted(&self, sort: ArtistSort, ascending: bool, query: &str) -> Vec<usize> {
@@ -333,6 +361,17 @@ mod tests {
             [("X".to_string(), vec!["Early".to_string(), "Late".to_string()]), ("y".to_string(), vec!["Only".to_string()])]
         );
         assert_eq!(lib.albums_by_artist(false)[0].0, "y", "descending reverses artists only");
+    }
+
+    #[test]
+    fn remembered_order_follows_the_sort() {
+        let lib = lib();
+        let titles = |ascending| lib.all_tracks_sorted(TrackSort::Title, ascending).iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+        let first = lib.all_tracks_sorted(TrackSort::Title, true);
+        assert!(Arc::ptr_eq(&first, &lib.all_tracks_sorted(TrackSort::Title, true)), "not sorted again");
+        let mut descending = titles(false);
+        descending.reverse();
+        assert_eq!(descending, titles(true), "a new order replaces the remembered one");
     }
 
     #[test]

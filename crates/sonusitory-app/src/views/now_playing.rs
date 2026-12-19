@@ -1,5 +1,5 @@
 use super::Env;
-use super::now_playing_bar::PlayerSnapshot;
+use super::now_playing_bar::{self, PlayerSnapshot};
 use crate::action::Action;
 use crate::components::slider::{self, SliderColors};
 use crate::components::{button, cover, menu, text};
@@ -68,6 +68,8 @@ pub struct Props<'a> {
 }
 
 const WHITE: Color32 = Color32::WHITE;
+/// Stands for the darkened backgrounds behind the controls, to choose a readable color for them.
+const BACKDROP: Color32 = Color32::from_gray(72);
 
 /// Faint copies that add up to a blurred shadow: a single dark one outlines the steps of the letters' edges.
 const SOFT_SHADOW: [(f32, f32); 9] =
@@ -169,9 +171,10 @@ pub fn show(ui: &mut Ui, props: &Props, env: &Env, covers: &mut CoverCache, stat
         WHITE,
     );
     ui.painter().text(egui::pos2(bottom.right(), seek_y), Align2::RIGHT_CENTER, fmt_time(track.duration), type_scale::label_large(), WHITE);
-    let seek_rect = Rect::from_center_size(egui::pos2(bottom.center().x, seek_y), Vec2::new(bottom.width() - 120.0, 28.0));
+    let accent = now_playing_bar::controls_color(ui, env.settings.controls_color, cover_colors, BACKDROP, WHITE);
+    let seek_rect = Rect::from_center_size(egui::pos2(bottom.center().x, seek_y), Vec2::new(bottom.width() - 120.0, slider::SEEK_HEIGHT));
     let mut seek_ui = ui.new_child(UiBuilder::new().max_rect(seek_rect));
-    let colors = SliderColors { active: WHITE, inactive: color::alpha(WHITE, 0.3) };
+    let colors = SliderColors { active: accent, inactive: color::alpha(WHITE, 0.3) };
     if let Some(v) = slider::seek(
         &mut seek_ui,
         "now-playing",
@@ -179,7 +182,6 @@ pub fn show(ui: &mut Ui, props: &Props, env: &Env, covers: &mut CoverCache, stat
         total,
         seek_rect.width(),
         colors,
-        true,
         props.player.playing,
     ) {
         actions.push(Action::Seek(Duration::from_secs_f32(v)));
@@ -191,6 +193,7 @@ pub fn show(ui: &mut Ui, props: &Props, env: &Env, covers: &mut CoverCache, stat
         props,
         env,
         track,
+        colors,
         actions,
     );
     top_bar(ui, full, props, env.settings, Some(&track.key()), actions);
@@ -199,7 +202,16 @@ pub fn show(ui: &mut Ui, props: &Props, env: &Env, covers: &mut CoverCache, stat
     }
 }
 
-fn controls(ui: &mut Ui, rect: Rect, props: &Props, env: &Env, track: &sonusitory_domain::Track, actions: &mut Vec<Action>) {
+fn controls(
+    ui: &mut Ui,
+    rect: Rect,
+    props: &Props,
+    env: &Env,
+    track: &sonusitory_domain::Track,
+    colors: SliderColors,
+    actions: &mut Vec<Action>,
+) {
+    let accent = colors.active;
     let player = props.player;
     // Off: visible but secondary (not to be confused with disabled).
     let idle = Color32::from_gray(205);
@@ -209,20 +221,21 @@ fn controls(ui: &mut Ui, rect: Rect, props: &Props, env: &Env, track: &sonusitor
     let center = Rect::from_center_size(rect.center(), Vec2::new(center_w, 64.0));
     let mut c = ui.new_child(UiBuilder::new().max_rect(center).layout(egui::Layout::left_to_right(egui::Align::Center)));
     c.spacing_mut().item_spacing.x = 12.0;
-    if button::toggle_button(&mut c, icons::SHUFFLE, 40.0, 20.0, player.shuffle, WHITE, idle, tr("Shuffle", "Aleatorio")).clicked() {
+    if button::toggle_button(&mut c, icons::SHUFFLE, 40.0, 20.0, player.shuffle, accent, idle, tr("Shuffle", "Aleatorio")).clicked() {
         actions.push(Action::ToggleShuffle);
     }
     if button::icon_button_sized(&mut c, icons::SKIP_PREVIOUS, 40.0, 30.0, WHITE, tr("Previous", "Anterior")).clicked() {
         actions.push(Action::Previous);
     }
-    if button::play_pause(&mut c, player.playing, 64.0, WHITE, Color32::from_rgb(18, 18, 20)).clicked() {
+    if button::play_pause(&mut c, player.playing, 64.0, accent, color::on_color(accent)).clicked() {
         actions.push(Action::TogglePlay);
     }
     if button::icon_button_enabled(&mut c, icons::SKIP_NEXT, 40.0, 30.0, WHITE, tr("Next", "Siguiente"), player.has_next).clicked() {
         actions.push(Action::Next);
     }
     let repeat = if player.repeat == RepeatMode::One { icons::REPEAT_ONE } else { icons::REPEAT };
-    if button::toggle_button(&mut c, repeat, 40.0, 20.0, player.repeat != RepeatMode::Off, WHITE, idle, tr("Repeat", "Repetir")).clicked() {
+    if button::toggle_button(&mut c, repeat, 40.0, 20.0, player.repeat != RepeatMode::Off, accent, idle, tr("Repeat", "Repetir")).clicked()
+    {
         actions.push(Action::CycleRepeat);
     }
 
@@ -241,9 +254,7 @@ fn controls(ui: &mut Ui, rect: Rect, props: &Props, env: &Env, track: &sonusitor
     if button::icon_button(&mut l, volume_icon, WHITE, tr("Mute", "Silenciar")).clicked() {
         actions.push(Action::ToggleMute);
     }
-    if let Some(v) =
-        slider::continuous(&mut l, "np-volume", player.volume, 108.0, SliderColors { active: WHITE, inactive: color::alpha(WHITE, 0.3) })
-    {
+    if let Some(v) = slider::continuous(&mut l, "np-volume", player.volume, 108.0, colors) {
         actions.push(Action::SetVolume(v));
     }
 
@@ -270,7 +281,7 @@ fn controls(ui: &mut Ui, rect: Rect, props: &Props, env: &Env, track: &sonusitor
         40.0,
         20.0,
         s.show_lyrics,
-        WHITE,
+        accent,
         idle,
         if s.show_lyrics { tr("Hide lyrics", "Ocultar letra") } else { tr("Show lyrics", "Mostrar letra") },
     )

@@ -17,21 +17,14 @@ impl SliderColors {
     }
 }
 
+pub const SEEK_HEIGHT: f32 = 24.0;
+/// The wave moves slowly: this is smooth enough without repainting at the screen's full rate.
+const WAVE_FRAME: Duration = Duration::from_millis(33);
+
 /// Seek bar. While dragging it only previews; on release (or click)
-/// it returns the chosen position in seconds. `wave` draws the animated Material 3 wave.
-#[allow(clippy::too_many_arguments)] // drawing primitive: each parameter is a visual property
-pub fn seek(
-    ui: &mut Ui,
-    id_salt: &str,
-    position: f32,
-    total: f32,
-    width: f32,
-    colors: SliderColors,
-    wave: bool,
-    playing: bool,
-) -> Option<f32> {
-    let height = if wave { 28.0 } else { 20.0 };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+/// it returns the chosen position in seconds. While `playing`, the elapsed part is the animated Material 3 wave.
+pub fn seek(ui: &mut Ui, id_salt: &str, position: f32, total: f32, width: f32, colors: SliderColors, playing: bool) -> Option<f32> {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SEEK_HEIGHT), Sense::click_and_drag());
     let id = Id::unique(("seek", id_salt));
     let total = total.max(0.001);
     let to_value = |x: f32| ((x - rect.left()) / rect.width()).clamp(0.0, 1.0) * total;
@@ -64,35 +57,27 @@ pub fn seek(
     let ctx = ui.ctx().clone();
     let hover = motion::toggle(&ctx, id.with("hover"), response.hovered() || dragging.is_some(), motion::FAST);
 
-    if wave {
-        let amp = 3.0 * motion::toggle(&ctx, id.with("amp"), playing && dragging.is_none(), motion::MEDIUM);
-        let phase = ctx.input(|i| i.time) as f32 * TAU * 0.6;
-        let gap = 6.0;
-        let end = (x - gap).max(rect.left());
-        let points: Vec<Pos2> = (0..=((end - rect.left()) / 2.0) as usize)
-            .map(|k| {
-                let px = (rect.left() + k as f32 * 2.0).min(end);
-                egui::pos2(px, cy + amp * (px / 32.0 * TAU - phase).sin())
-            })
-            .collect();
-        if points.len() > 1 {
-            ui.painter().add(PathShape::line(points, Stroke::new(4.0, colors.active)));
-        }
-        if x + gap < rect.right() {
-            ui.painter().line_segment([egui::pos2(x + gap, cy), egui::pos2(rect.right(), cy)], Stroke::new(4.0, colors.inactive));
-        }
-        let thumb = Rect::from_center_size(egui::pos2(x, cy), Vec2::new(4.0, 18.0 + 4.0 * hover));
-        ui.painter().rect_filled(thumb, CornerRadius::same(2), colors.active);
-    } else {
-        let track = Rect::from_min_max(egui::pos2(rect.left(), cy - 2.0), egui::pos2(rect.right(), cy + 2.0));
-        ui.painter().rect_filled(track, CornerRadius::same(2), colors.inactive);
-        ui.painter().rect_filled(Rect::from_min_max(track.min, egui::pos2(x, track.max.y)), CornerRadius::same(2), colors.active);
-        let r = 6.0 + 2.0 * hover;
-        if hover > 0.0 {
-            ui.painter().circle_filled(egui::pos2(x, cy), r + 8.0 * hover, color::alpha(colors.active, 0.12 * hover));
-        }
-        ui.painter().circle_filled(egui::pos2(x, cy), r, colors.active);
+    let amp = 3.0 * motion::toggle(&ctx, id.with("amp"), playing && dragging.is_none(), motion::MEDIUM);
+    if amp > 0.0 {
+        ctx.request_repaint_after(WAVE_FRAME);
     }
+    let phase = ctx.input(|i| i.time) as f32 * TAU * 0.6;
+    let gap = 6.0;
+    let end = (x - gap).max(rect.left());
+    let points: Vec<Pos2> = (0..=((end - rect.left()) / 2.0) as usize)
+        .map(|k| {
+            let px = (rect.left() + k as f32 * 2.0).min(end);
+            egui::pos2(px, cy + amp * (px / 32.0 * TAU - phase).sin())
+        })
+        .collect();
+    if points.len() > 1 {
+        ui.painter().add(PathShape::line(points, Stroke::new(4.0, colors.active)));
+    }
+    if x + gap < rect.right() {
+        ui.painter().line_segment([egui::pos2(x + gap, cy), egui::pos2(rect.right(), cy)], Stroke::new(4.0, colors.inactive));
+    }
+    let thumb = Rect::from_center_size(egui::pos2(x, cy), Vec2::new(4.0, 18.0 + 4.0 * hover));
+    ui.painter().rect_filled(thumb, CornerRadius::same(2), colors.active);
 
     // Time indicator above the pointer.
     if let Some(pointer) = response.hover_pos().filter(|_| total > 1.0) {

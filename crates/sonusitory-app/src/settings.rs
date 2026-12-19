@@ -27,6 +27,17 @@ pub enum NowPlayingBackground {
     Custom(PathBuf),
 }
 
+/// Color of the playback controls, in the bar and over the lyrics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ControlsColor {
+    #[default]
+    Cover,
+    /// The theme's accent color.
+    Accent,
+    /// White or black, whichever the background calls for.
+    Neutral,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum LyricsAlign {
     #[default]
@@ -44,7 +55,8 @@ pub struct Settings {
     pub theme_mode: ThemeMode,
     /// Theme seed color (RGB).
     pub accent: u32,
-    /// Tint the playback bar with the cover colors.
+    pub controls_color: ControlsColor,
+    /// Tint the playback bar's background with the cover color.
     pub colored_now_playing_bar: bool,
     /// Search LRCLIB for lyrics when there are no local ones.
     pub online_lyrics: bool,
@@ -86,6 +98,7 @@ impl Default for Settings {
             volume: 0.8,
             theme_mode: ThemeMode::Dark,
             accent: 0x6750A4,
+            controls_color: ControlsColor::Cover,
             colored_now_playing_bar: false,
             online_lyrics: true,
             online_covers: true,

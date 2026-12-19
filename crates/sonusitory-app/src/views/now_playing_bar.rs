@@ -5,6 +5,7 @@ use crate::components::{button, cover, menu, text};
 use crate::covers::{CoverCache, CoverColors, darken_for_background};
 use crate::i18n::{self, tr};
 use crate::motion;
+use crate::settings::{ControlsColor, Settings};
 use crate::theme::{self, color, fmt_time, icons, type_scale};
 use eframe::egui::{self, Align2, Color32, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui, UiBuilder, Vec2};
 use sonusitory_domain::{RepeatMode, Track};
@@ -26,6 +27,16 @@ pub struct PlayerSnapshot<'a> {
     pub has_next: bool,
 }
 
+/// Color of the playback controls, readable over `background`. `neutral`: the text color there.
+pub fn controls_color(ui: &Ui, mode: ControlsColor, cover: Option<CoverColors>, background: Color32, neutral: Color32) -> Color32 {
+    let accent = match (mode, cover) {
+        (ControlsColor::Neutral, _) => return neutral,
+        (ControlsColor::Cover, Some(cover)) => cover.accent,
+        _ => theme::palette(ui.ctx()).primary,
+    };
+    color::ensure_contrast(accent, background, 3.0)
+}
+
 /// Bar colors: from the theme, or from the cover if so configured.
 pub struct BarColors {
     pub background: Color32,
@@ -39,14 +50,14 @@ pub struct BarColors {
 }
 
 impl BarColors {
-    pub fn resolve(ui: &Ui, cover: Option<CoverColors>, colored: bool) -> Self {
+    pub fn resolve(ui: &Ui, cover: Option<CoverColors>, settings: &Settings) -> Self {
         let p = theme::palette(ui.ctx());
-        match cover.filter(|_| colored) {
+        match cover.filter(|_| settings.colored_now_playing_bar) {
             Some(c) => {
                 // Everything derives from the background with guaranteed contrast (WCAG), whatever the cover.
                 let background = darken_for_background(c.swatches[0]);
                 let text = color::on_color(background);
-                let accent = color::ensure_contrast(c.accent, background, 3.0);
+                let accent = controls_color(ui, settings.controls_color, cover, background, text);
                 Self {
                     background,
                     text,
@@ -58,15 +69,18 @@ impl BarColors {
                     track: color::alpha(text, 0.25),
                 }
             }
-            None => Self {
-                background: p.surface_container,
-                text: p.on_surface,
-                weak: p.on_surface_variant,
-                idle: color::ensure_contrast(p.on_surface_variant, p.surface_container, 4.5),
-                accent: color::ensure_contrast(p.primary, p.surface_container, 3.0),
-                on_accent: p.on_primary,
-                track: p.surface_container_highest,
-            },
+            None => {
+                let accent = controls_color(ui, settings.controls_color, cover, p.surface_container, p.on_surface);
+                Self {
+                    background: p.surface_container,
+                    text: p.on_surface,
+                    weak: p.on_surface_variant,
+                    idle: color::ensure_contrast(p.on_surface_variant, p.surface_container, 4.5),
+                    accent,
+                    on_accent: color::on_color(accent),
+                    track: p.surface_container_highest,
+                }
+            }
         }
     }
 }
@@ -74,7 +88,7 @@ impl BarColors {
 pub fn show(ui: &mut Ui, player: &PlayerSnapshot, env: &Env, covers: &mut CoverCache, actions: &mut Vec<Action>) {
     let rect = ui.max_rect();
     let art_colors = player.current.and_then(|t| covers.any(&t.path)).map(|(_, c)| c);
-    let c = BarColors::resolve(ui, art_colors, env.settings.colored_now_playing_bar);
+    let c = BarColors::resolve(ui, art_colors, env.settings);
     ui.painter().rect_filled(rect, 0.0, c.background);
     ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, color::alpha(theme::palette(ui.ctx()).outline_variant, 0.5)));
 
@@ -166,11 +180,10 @@ pub fn show(ui: &mut Ui, player: &PlayerSnapshot, env: &Env, covers: &mut CoverC
         time_font,
         c.weak,
     );
-    let seek_rect = Rect::from_center_size(egui::pos2(center.center().x, seek_y), Vec2::new(center_w - 2.0 * label_w, 20.0));
+    let seek_rect = Rect::from_center_size(egui::pos2(center.center().x, seek_y), Vec2::new(center_w - 2.0 * label_w, slider::SEEK_HEIGHT));
     let mut seek_ui = ui.new_child(UiBuilder::new().max_rect(seek_rect));
     let colors = SliderColors { active: c.accent, inactive: c.track };
-    if let Some(value) =
-        slider::seek(&mut seek_ui, "bar", player.position.as_secs_f32(), total, seek_rect.width(), colors, false, player.playing)
+    if let Some(value) = slider::seek(&mut seek_ui, "bar", player.position.as_secs_f32(), total, seek_rect.width(), colors, player.playing)
     {
         actions.push(Action::Seek(Duration::from_secs_f32(value)));
     }

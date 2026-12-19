@@ -39,7 +39,7 @@ It only tells Discord what you're playing if you turn that on.
 **Playback**
 - Remembers the last queue: on launch the song is back in the bar, paused at the start. The bar hides itself when there is nothing left to play.
 - Queue with shuffle, repeat all or one, "play next" and a side panel to jump to a song or remove it.
-- Bottom bar with a shape-morphing play button, seek bar with time preview, mouse-wheel volume and speed (0.5×–2×).
+- Bottom bar with a shape-morphing play button, animated wavy seek bar (Material 3) with time preview, mouse-wheel volume and speed (0.5×–2×).
 - Audio format shown, e.g. `FLAC • 44.1 kHz • 16 bit`.
 - Stutter-free audio engine: bounded read-ahead (32 MB) and decoding on its own thread with ~2 s of buffer; the real-time audio thread only copies memory.
 - System media controls: SMTC on Windows, MPRIS on Linux and macOS. Media keys and the system overlay work, with cover art.
@@ -50,7 +50,7 @@ It only tells Discord what you're playing if you turn that on.
 - Your own backgrounds: add images (JPG, PNG, WebP, BMP) and looping videos (MP4 with H.264, without sound) in Settings, and switch between them from this screen. They're never stretched: they fill the window, or show whole over a blurred copy when the shape is too different (a vertical video on a horizontal window, or the other way around).
 - Synced lyrics: the active line grows with an animation, scrolling uses a damped spring and lines fade with distance. Click a line to seek there; scroll the wheel to browse the rest.
 - Per-song sync adjustment (±0.5 s) and lyrics re-search.
-- Animated wavy progress bar (Material 3) and full screen (F11).
+- Full screen (F11).
 
 **Discord** (off by default): your profile shows "Listening to" with the song, artist, album, progress and cover while music
 is playing. Turn it on in Settings → Now playing; the Discord desktop app has to be open. Covers are looked up on Deezer by
@@ -67,7 +67,8 @@ is only accepted if album and artist match. On the album page, "Find cover onlin
 Downloads are kept for good in the app's data folder; music files are never modified.
 
 **Appearance**: dark, black (OLED), light or system theme. Nine accent colors: the whole Material 3 palette is generated
-from a seed color. The bar can also be tinted with the cover colors.
+from a seed color. The playback controls take the cover color, the accent color or plain
+white/black, and the bar can also be tinted with the cover color.
 
 ## Widget and local API
 

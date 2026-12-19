@@ -40,8 +40,7 @@ pub fn show(ui: &mut Ui, tab: Tab, search: &str, env: &Env, covers: &mut CoverCa
                     album_grid(ui, env, &order, covers, actions);
                 }
                 Tab::Tracks => {
-                    let tracks: Vec<Track> =
-                        lib.tracks_sorted(s.track_sort, s.track_ascending, "").into_iter().map(|i| lib.tracks[i].clone()).collect();
+                    let tracks = lib.all_tracks_sorted(s.track_sort, s.track_ascending);
                     header(ui, tab, env, actions);
                     let opts = TableOptions {
                         numbering: Numbering::Index,

@@ -3,7 +3,7 @@ use crate::components::slider::{self, SliderColors};
 use crate::components::{button, cover, fields, text};
 use crate::covers::CoverCache;
 use crate::i18n::{Language, tr};
-use crate::settings::{LyricsAlign, NowPlayingBackground, Settings, ThemeMode};
+use crate::settings::{ControlsColor, LyricsAlign, NowPlayingBackground, Settings, ThemeMode};
 use crate::theme::{self, ACCENTS, Palette, Weight, color, icons, type_scale};
 use crate::wallpaper;
 use eframe::egui::{self, Align2, CornerRadius, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
@@ -254,9 +254,23 @@ fn appearance_section(ui: &mut Ui, s: &mut Settings) {
             ui.add_space(8.0);
             row(
                 ui,
+                icons::PLAY,
+                tr("Playback controls", "Controles de reproducción"),
+                tr("Color of the bar below and of the lyrics screen.", "Color en la barra de abajo y en la pantalla de letras."),
+                |ui| {
+                    let colors = [ControlsColor::Cover, ControlsColor::Accent, ControlsColor::Neutral];
+                    let selected = colors.iter().position(|c| *c == s.controls_color).unwrap_or(0);
+                    let labels = [tr("Cover", "Portada"), tr("Accent", "Acento"), tr("White/black", "Blanco/negro")];
+                    if let Some(i) = fields::segmented(ui, &labels, selected) {
+                        s.controls_color = colors[i];
+                    }
+                },
+            );
+            row(
+                ui,
                 icons::WALLPAPER,
-                tr("Playback bar with cover colors", "Barra de reproducción con colores de la portada"),
-                tr("Tints the bottom bar with the current album's palette.", "Tiñe la barra inferior con la paleta del álbum actual."),
+                tr("Tint the playback bar", "Teñir la barra de reproducción"),
+                tr("Background of the bar below, with the cover color.", "Fondo de la barra de abajo, con el color de la portada."),
                 |ui| {
                     fields::switch(ui, &mut s.colored_now_playing_bar);
                 },
