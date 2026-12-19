@@ -11,6 +11,10 @@ Local lyrics never depend on a connection, a subscription or a trial period.
 
 The interface is available in English and Spanish (Settings → Appearance → Language).
 
+<p align="center">
+  <a href="https://ko-fi.com/palgato"><img src="https://storage.ko-fi.com/cdn/kofi6.png?v=6" alt="Support Sonusitory on Ko-fi" height="40"></a>
+</p>
+
 ![Now playing, with synced lyrics and a background taken from the cover](docs/screenshots/now-playing.jpg)
 
 | Albums | Album |
