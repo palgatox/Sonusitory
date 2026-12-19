@@ -3708,7 +3708,7 @@ dependencies = [
 
 [[package]]
 name = "sonusitory-app"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "eframe",
  "image",
@@ -3724,7 +3724,7 @@ dependencies = [
 
 [[package]]
 name = "sonusitory-application"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "sonusitory-domain",
@@ -3732,14 +3732,14 @@ dependencies = [
 
 [[package]]
 name = "sonusitory-domain"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "sonusitory-infrastructure"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "directories",
  "discord-rich-presence",
