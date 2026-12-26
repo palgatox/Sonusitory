@@ -2,10 +2,14 @@ use crate::decode_ahead::{self, DecodeAhead};
 use crate::prefetch::PrefetchReader;
 use rodio::cpal::BufferSize;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source, mixer::Mixer};
 use sonusitory_domain::ports::AudioOutput;
 use sonusitory_domain::{Error, Result};
 use std::path::Path;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
 use std::time::Duration;
 
 /// Audio output on top of rodio (decoding with symphonia).
@@ -13,7 +17,7 @@ pub struct RodioOutput {
     device: MixerDeviceSink,
     player: Player,
     volume: f32,
-    speed: f32,
+    speed: Arc<AtomicU32>,
 }
 
 impl RodioOutput {
@@ -29,9 +33,19 @@ impl RodioOutput {
             None => DeviceSinkBuilder::open_default_sink().map_err(Error::new)?,
         };
         device.log_on_drop(false);
-        let player = Player::connect_new(device.mixer());
-        Ok(Self { device, player, volume: 1.0, speed: 1.0 })
+        let speed = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+        let player = connect_player(device.mixer(), &speed);
+        Ok(Self { device, player, volume: 1.0, speed })
     }
+}
+
+// Apply speed after the player so its clock and seeks stay in track time.
+fn connect_player(mixer: &Mixer, speed: &Arc<AtomicU32>) -> Player {
+    let (player, output) = Player::new();
+    let speed = Arc::clone(speed);
+    let factor = move || f32::from_bits(speed.load(Ordering::Relaxed));
+    mixer.add(output.speed(factor()).periodic_access(Duration::from_millis(5), move |source| source.set_factor(factor())));
+    player
 }
 
 /// Buffer frames: the nearest power of 2 below ~200 ms at the device's sample rate.
@@ -58,11 +72,10 @@ impl AudioOutput for RodioOutput {
         // Reading (PrefetchReader) and decoding (DecodeAhead) off the audio thread.
         let source = DecodeAhead::new(source, decode_ahead::DEFAULT_AHEAD).map_err(Error::new)?;
         // A new Player per track: cleanly drops the previous one.
-        self.player = Player::connect_new(self.device.mixer());
+        self.player = connect_player(self.device.mixer(), &self.speed);
         // Starts paused: the caller decides whether to play (avoids a "blip" when restoring paused).
         self.player.pause();
         self.player.set_volume(self.volume * self.volume);
-        self.player.set_speed(self.speed);
         self.player.append(source);
         Ok(())
     }
@@ -102,14 +115,31 @@ impl AudioOutput for RodioOutput {
     }
 
     fn set_speed(&mut self, speed: f32) {
-        self.speed = speed;
-        self.player.set_speed(speed);
+        self.speed.store(speed.to_bits(), Ordering::Relaxed);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_changes_mid_track_keep_media_time() {
+        let source = rodio::source::SineWave::new(440.0);
+        let (mixer, mut output) = rodio::mixer::mixer(source.channels(), source.sample_rate());
+        let samples = source.sample_rate().get() as usize;
+        let speed = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+        let player = connect_player(&mixer, &speed);
+        player.append(DecodeAhead::new(source, decode_ahead::DEFAULT_AHEAD).unwrap());
+        for factor in [1.0_f32, 2.0, 0.5, 1.0] {
+            speed.store(factor.to_bits(), Ordering::Relaxed);
+            output.by_ref().take(samples / 5).for_each(drop);
+            let start = player.get_pos();
+            output.by_ref().take(samples).for_each(drop);
+            let elapsed = (player.get_pos() - start).as_secs_f32();
+            assert!((elapsed - factor).abs() < 0.02, "expected {factor}, got {elapsed}");
+        }
+    }
 
     #[test]
     fn buffer_is_power_of_two_around_200ms() {

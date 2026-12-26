@@ -134,7 +134,8 @@ impl Iterator for DecodeAhead {
 
 impl Source for DecodeAhead {
     fn current_span_len(&self) -> Option<usize> {
-        None
+        // The mixer only checks playback speed between spans. Keep 40 ms of whole frames.
+        Some((self.sample_rate.get() as usize / 25).max(1) * self.channels.get() as usize)
     }
 
     fn channels(&self) -> ChannelCount {
