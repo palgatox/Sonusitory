@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use sonusitory_domain::ports::{LibraryScanner, LibraryStore};
+use sonusitory_domain::ports::{LibraryScanner, LibraryStore, ScanMode};
 use sonusitory_domain::{Track, UNKNOWN_GENRE};
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -288,12 +288,13 @@ impl LibraryService {
         Library::from_tracks(self.store.load())
     }
 
-    pub fn rescan(&self, roots: &[PathBuf], progress: &dyn Fn(usize, usize)) -> Library {
-        let tracks = self.scanner.scan(roots, progress);
+    pub fn rescan(&self, roots: &[PathBuf], mode: ScanMode, progress: &dyn Fn(usize, usize)) -> Option<Library> {
+        // Use raw tags, before Library::from_tracks infers disc numbers.
+        let tracks = self.scanner.scan(roots, mode, self.store.load(), progress)?;
         if let Err(e) = self.store.save(&tracks) {
             eprintln!("couldn't save the library: {e}");
         }
-        Library::from_tracks(tracks)
+        Some(Library::from_tracks(tracks))
     }
 
     /// Reads a loose file (outside the library).

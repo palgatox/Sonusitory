@@ -146,12 +146,26 @@ fn library_section(ui: &mut Ui, props: &Props, s: &mut Settings, actions: &mut V
                     );
                 }
                 None => {
-                    if button::text_button(ui, Some(icons::REFRESH), tr("Refresh library", "Actualizar biblioteca"), p.primary).clicked() {
+                    if button::text_button(ui, Some(icons::REFRESH), tr("Reindex all songs", "Reindexar todas las canciones"), p.primary)
+                        .clicked()
+                    {
                         actions.push(Action::Rescan);
                     }
                 }
             }
         });
+        row(
+            ui,
+            icons::REFRESH,
+            tr("Watch music folders", "Detectar cambios en las carpetas"),
+            tr(
+                "Update the library when files change while Sonusitory is open.",
+                "Actualiza la biblioteca cuando cambian los archivos con Sonusitory abierto.",
+            ),
+            |ui| {
+                fields::switch(ui, &mut s.watch_folders);
+            },
+        );
         row(
             ui,
             icons::SPEED,

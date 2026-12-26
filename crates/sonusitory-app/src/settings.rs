@@ -50,6 +50,7 @@ pub enum LyricsAlign {
 #[serde(default)]
 pub struct Settings {
     pub folders: Vec<PathBuf>,
+    pub watch_folders: bool,
     pub language: Language,
     pub volume: f32,
     pub theme_mode: ThemeMode,
@@ -93,6 +94,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            watch_folders: true,
             folders: AppPaths::music_dir().into_iter().collect(),
             language: Language::English,
             volume: 0.8,

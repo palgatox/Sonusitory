@@ -9,6 +9,7 @@ pub mod discord;
 pub mod imported_files;
 pub mod json_file;
 pub mod library_store;
+pub mod library_watch;
 pub mod local_api;
 pub mod lrclib;
 pub mod lyrics_cache;

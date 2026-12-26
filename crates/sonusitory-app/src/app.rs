@@ -14,8 +14,9 @@ use crate::views::{Env, app_bar, dialogs, library, queue, settings as settings_v
 use crate::wallpaper;
 use eframe::egui::{self, Key, Modifiers, ViewportCommand};
 use sonusitory_application::{ArtworkService, Library, LibraryService, LyricsService, PlayerService, PlaylistService, search_title};
-use sonusitory_domain::ports::{ArtworkCandidate, MediaCommand, MediaSession};
+use sonusitory_domain::ports::{ArtworkCandidate, MediaCommand, MediaSession, ScanMode};
 use sonusitory_domain::{Lyrics, PlayQueue, PlaylistCover, Result as DomainResult, Track};
+use sonusitory_infrastructure::library_watch::LibraryWatch;
 use sonusitory_infrastructure::{
     AUDIO_EXTENSIONS, AppPaths, DeezerArtwork, DiscordPresence, EmbeddedLyricsProvider, FileAlbumArtStore, FileLyricsCache,
     IMAGE_EXTENSIONS, ImportedFiles, JsonLibraryStore, JsonPlaylistStore, LocalApi, LrclibProvider, RodioOutput, SidecarLrcProvider,
@@ -32,7 +33,7 @@ const SEEK_STEP: Duration = Duration::from_secs(5);
 const ROUTE_FADE: f64 = 0.22;
 
 struct ScanJob {
-    task: Task<Library>,
+    task: Task<Option<Library>>,
     progress: Arc<[AtomicUsize; 2]>,
 }
 
@@ -62,6 +63,9 @@ pub struct SonusitoryApp {
     route_changed_at: f64,
     search: String,
     scan: Option<ScanJob>,
+    pending_scan: Option<ScanMode>,
+    watcher: Option<LibraryWatch>,
+    starting_watch: Option<Task<LibraryWatch>>,
     lyrics: LyricsStatus,
     lyrics_path: Option<PathBuf>,
     lyrics_job: Option<LyricsJob>,
@@ -147,6 +151,9 @@ impl SonusitoryApp {
             route_changed_at: 0.0,
             search: String::new(),
             scan: None,
+            pending_scan: None,
+            watcher: None,
+            starting_watch: None,
             lyrics: LyricsStatus::Idle,
             lyrics_path: None,
             lyrics_job: None,
@@ -175,7 +182,7 @@ impl SonusitoryApp {
         };
         app.sync_theme(ctx);
         // Rescan on launch (in the background) to pick up changes on disk.
-        app.start_scan(ctx);
+        app.watch_folders(ctx);
         app.media = media_session(cc, &app.paths);
         app.restore_session();
         app.open_startup_files();
@@ -302,15 +309,40 @@ impl SonusitoryApp {
         }
     }
 
-    fn start_scan(&mut self, ctx: &egui::Context) {
-        if self.scan.is_some() || self.settings.folders.is_empty() {
+    fn watch_folders(&mut self, ctx: &egui::Context) {
+        self.watcher = None;
+        self.starting_watch = None;
+        if self.settings.watch_folders && !self.settings.folders.is_empty() {
+            let roots = self.settings.folders.clone();
+            let repaint = ctx.clone();
+            self.starting_watch = Some(Task::spawn(ctx, move || LibraryWatch::new(&roots, move || repaint.request_repaint())));
+        }
+        self.request_scan(ScanMode::Check);
+        ctx.request_repaint();
+    }
+
+    fn request_scan(&mut self, mode: ScanMode) {
+        if !matches!(self.pending_scan, Some(ScanMode::Full)) {
+            self.pending_scan = Some(mode);
+        }
+    }
+
+    fn poll_scan(&mut self, ctx: &egui::Context) {
+        if let Some(watcher) = self.starting_watch.as_ref().and_then(Task::poll) {
+            self.starting_watch = None;
+            self.watcher = Some(watcher);
+        }
+        if self.scan.is_some() || self.starting_watch.is_some() {
             return;
         }
+        let Some(mode) = self.pending_scan.take().or_else(|| self.watcher.as_ref()?.poll(|delay| ctx.request_repaint_after(delay))) else {
+            return;
+        };
         let progress: Arc<[AtomicUsize; 2]> = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
         let (service, folders, counter, repaint) =
             (self.library_service.clone(), self.settings.folders.clone(), progress.clone(), ctx.clone());
         let task = Task::spawn(ctx, move || {
-            service.rescan(&folders, &|done, total| {
+            service.rescan(&folders, mode, &|done, total| {
                 counter[0].store(done, Ordering::Relaxed);
                 counter[1].store(total, Ordering::Relaxed);
                 repaint.request_repaint();
@@ -350,7 +382,10 @@ impl SonusitoryApp {
     }
 
     fn scan_progress(&self) -> Option<(usize, usize)> {
-        self.scan.as_ref().map(|job| (job.progress[0].load(Ordering::Relaxed), job.progress[1].load(Ordering::Relaxed)))
+        self.scan
+            .as_ref()
+            .map(|job| (job.progress[0].load(Ordering::Relaxed), job.progress[1].load(Ordering::Relaxed)))
+            .filter(|&(done, total)| done < total)
     }
 
     /// Starts the lyrics lookup when the current track changes.
@@ -460,12 +495,17 @@ impl SonusitoryApp {
     }
 
     fn poll_background(&mut self) {
-        if let Some(library) = self.scan.as_ref().and_then(|job| job.task.poll()) {
+        // The cover picker and its pending request refer to the current album index.
+        if !matches!(self.dialog, Some(Dialog::AlbumArt { .. }))
+            && let Some(library) = self.scan.as_ref().and_then(|job| job.task.poll())
+        {
             self.scan = None;
-            let old = std::mem::replace(&mut self.library, library);
-            // Keep the open screen even if indices change.
-            self.route = remap(self.route, &old, &self.library).unwrap_or(Route::Library(self.settings.tab));
-            self.history = self.history.iter().filter_map(|r| remap(*r, &old, &self.library)).collect();
+            if let Some(library) = library {
+                let old = std::mem::replace(&mut self.library, library);
+                // Keep the open screen even if indices change.
+                self.route = remap(self.route, &old, &self.library).unwrap_or(Route::Library(self.settings.tab));
+                self.history = self.history.iter().filter_map(|r| remap(*r, &old, &self.library)).collect();
+            }
         }
         if let Some(job) = &self.lyrics_job
             && let Some(found) = job.task.poll()
@@ -814,7 +854,7 @@ impl SonusitoryApp {
                 if !self.settings.folders.contains(&folder) {
                     self.settings.folders.push(folder);
                     self.save_settings();
-                    self.start_scan(ctx);
+                    self.watch_folders(ctx);
                 }
                 Ok(())
             }
@@ -822,21 +862,25 @@ impl SonusitoryApp {
                 if i < self.settings.folders.len() {
                     self.settings.folders.remove(i);
                     self.save_settings();
-                    if self.settings.folders.is_empty() {
-                        self.library = Library::default();
-                    } else {
-                        self.start_scan(ctx);
-                    }
+                    self.watch_folders(ctx);
                 }
                 Ok(())
             }
-            Action::Rescan => {
-                self.start_scan(ctx);
+            Action::Rescan | Action::Refresh => {
+                // Reattach notifications for drives reconnected since startup.
+                self.watch_folders(ctx);
+                if matches!(action, Action::Rescan) {
+                    self.request_scan(ScanMode::Full);
+                }
                 Ok(())
             }
             Action::UpdateSettings(next) => {
                 let online_changed = next.online_lyrics != self.settings.online_lyrics;
+                let watch_changed = next.watch_folders != self.settings.watch_folders;
                 self.settings = *next;
+                if watch_changed {
+                    self.watch_folders(ctx);
+                }
                 self.sync_theme(ctx);
                 self.save_settings();
                 if online_changed && matches!(self.lyrics, LyricsStatus::NotFound) {
@@ -1109,6 +1153,7 @@ impl eframe::App for SonusitoryApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_background();
+        self.poll_scan(ctx);
         self.poll_art_job(ctx);
         self.poll_background_import(ctx);
         self.now_playing.sync_wallpaper(ctx, &self.settings.now_playing_background);
@@ -1146,7 +1191,7 @@ impl eframe::App for SonusitoryApp {
         }
         self.sync_discord();
         self.sync_local_api();
-        if self.player.is_playing() || self.scan.is_some() {
+        if self.player.is_playing() || self.scan_progress().is_some() {
             ctx.request_repaint_after(Duration::from_millis(66));
         }
     }
@@ -1258,7 +1303,7 @@ impl eframe::App for SonusitoryApp {
                         actions.push(if tab == Tab::Playlists {
                             Action::OpenDialog(Dialog::NewPlaylist { name: String::new(), tracks: Vec::new() })
                         } else {
-                            Action::Rescan
+                            Action::Refresh
                         });
                     }
                 }

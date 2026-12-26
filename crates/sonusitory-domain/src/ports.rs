@@ -5,10 +5,16 @@ use crate::{Lyrics, Playlist, Result, Track};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub enum ScanMode {
+    Check,
+    Full,
+    Changed(std::collections::HashSet<PathBuf>),
+}
+
 /// Discovers audio tracks on disk.
 pub trait LibraryScanner: Send + Sync {
-    /// Scans recursively. `progress(processed, total)`.
-    fn scan(&self, roots: &[PathBuf], progress: &dyn Fn(usize, usize)) -> Vec<Track>;
+    /// Returns None when the cached library is still current.
+    fn scan(&self, roots: &[PathBuf], mode: ScanMode, cached: Vec<Track>, progress: &dyn Fn(usize, usize)) -> Option<Vec<Track>>;
     /// Reads a single file (e.g. "Open file" outside the library).
     fn read(&self, path: &Path) -> Option<Track>;
 }

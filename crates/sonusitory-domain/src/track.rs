@@ -25,6 +25,8 @@ pub struct Track {
     pub format: AudioFormat,
     /// Last file modification (UNIX seconds): "recently added" sorting.
     pub modified: u64,
+    pub modified_nanos: u32,
+    pub file_size: Option<u64>,
 }
 
 /// Technical file data, shown as "FLAC • 44.1 kHz • 16 bit".

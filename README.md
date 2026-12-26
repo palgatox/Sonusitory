@@ -32,7 +32,7 @@ It only tells Discord what you're playing if you turn that on.
 ## Features
 
 **Library**
-- Parallel scanning (MP3, FLAC, OGG/Opus, M4A/AAC, WAV, AIFF…) with a cache for fast startup. On launch the library is rescanned in the background with a progress indicator.
+- Parallel scanning (MP3, FLAC, OGG/Opus, M4A/AAC, WAV, AIFF…) with a cache for fast startup. Startup checks paths, file sizes and modification times. Only new or changed tracks need their tags read. Native folder notifications keep the library up to date while the app is open. In Settings you can turn off folder watching or reindex all songs.
 - ALBUMS · SONGS · ARTISTS · GENRES · PLAYLISTS tabs. Grids are virtualized and cards zoom on hover.
 - Sort by title, artist, year, date added or duration, ascending or descending. The song table sorts by clicking a column header.
 - Instant search (Ctrl+F) grouped into albums, artists and songs.
@@ -183,5 +183,5 @@ distribute must stay under the same license, with their source code.
 
 ## Ideas
 
-Tag editor, equalizer, crossfade, incremental scanning, drag to reorder the queue, floating lyrics window,
+Tag editor, equalizer, crossfade, drag to reorder the queue, floating lyrics window,
 artist images.

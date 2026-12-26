@@ -181,6 +181,7 @@ pub enum Action {
     FolderChosen(PathBuf),
     RemoveFolder(usize),
     Rescan,
+    Refresh,
     UpdateSettings(Box<Settings>),
     AddBackgrounds,
     /// Images and videos chosen in the Add background dialog.
